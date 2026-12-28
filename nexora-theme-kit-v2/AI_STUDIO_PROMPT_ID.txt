@@ -1,0 +1,29 @@
+TUGAS: Pasang Nexora Theme Kit v2 ke proyek saya dan terapkan tampilan yang saya minta lewat perintah slash.
+
+SUMBER KEBENARAN
+- README.md (struktur), registry/manifest.json (berkas + langkah per target), registry/registry.json (semua tema/preset/alias),
+  docs/SLASH_COMMANDS.md (cara membaca perintah), docs/INTEGRATION_NATIVE.md, docs/CATALOG.md.
+- Jangan mengarang warna, token, nama tema, atau perilaku. 8 tema asli (Liquid Glass, Google Foto, Material 3, Aurora, Sakura,
+  Midnight OLED, Forest, Sunset) harus tetap bernilai persis seperti di src/ui/theme/Themes.kt.
+- File bertanda GENERATED jangan diedit tangan; ubah tools/data_*.py lalu jalankan: python3 tools/generate.py
+
+LANGKAH
+1. Audit proyek: platform (Android Compose / web / hybrid), versi Kotlin (perlu 1.9+ untuk Enum.entries), versi Compose BOM, package utama.
+2. Tentukan target dari perintah saya: `/install native` | `css` | `css-first` | `semi`. Kalau tidak disebut, tanya satu kali.
+3. Ikuti manifest.json untuk target itu: salin berkas, sesuaikan package/import, JANGAN ubah versi dependency atau logika bisnis.
+4. Hubungkan penyimpanan: pakai NxThemeStore, atau buat SettingsStore proyek mengimplementasikan ThemeSettings (docs/INTEGRATION_NATIVE.md).
+5. Pasang NexoraTheme + NexoraBackground di root. Pastikan semua screen membaca token dari Nx.tokens (tanpa warna hard-coded baru).
+6. Jalankan perintah slash dari saya (mis. `/material tab you`, `/kosmik`, `/loader ig ring`, `/bg photo`) dengan NxThemeStore.run(...)
+   atau NX.run(...). Perintah yang ambigu atau tidak dikenal: laporkan pesan error parser, jangan menebak.
+7. Tambah ThemeGalleryScreen (native) atau demo/index.html (web) untuk menguji semua tema x terang/gelap.
+8. Build dan jalankan sampai sukses. Kit ini BELUM dikompilasi oleh pembuatnya: perbaiki error kompilasi nyata seperlunya,
+   catat apa yang diubah, dan jangan menyembunyikan error.
+
+BATAS
+- Jangan menyalin kode dari proyek lain (mis. Mori, GPL-3.0); hanya nilai desain yang sudah ada di kit ini.
+- Jangan mengganti glass translusen menjadi blur mahal di native. Jangan menambah library (Lottie, Coil) tanpa izin.
+- Hormati motion Off / reduce-motion, kontras teks, dan ukuran font besar.
+- Foto latar: pakai Photo Picker (tanpa izin storage), simpan salinan kecil di penyimpanan internal.
+
+LAPORAN AKHIR
+File ditambah/diubah, dependency, hasil build, perintah slash yang diterapkan, dan hal yang belum bisa diuji.

@@ -1,0 +1,14 @@
+/* ===== Sudut - <html data-nx-corner="round|squircle|pill|cut|sharp"> ===== */
+[data-nx-corner="squircle"]{--nx-r:calc(var(--nx-radius,28px) * 1.3)}
+@supports (corner-shape:squircle){
+  [data-nx-corner="squircle"] .nx-surface,[data-nx-corner="squircle"] .nx-btn,[data-nx-corner="squircle"] .nx-field{corner-shape:squircle}
+}
+[data-nx-corner="modern"]{--nx-r:10px}
+[data-nx-corner="soft"]{--nx-r:20px}
+[data-nx-corner="pill"]{--nx-r:999px}
+[data-nx-corner="pill"] .nx-surface{--nx-r:min(999px,36px)}
+[data-nx-corner="sharp"]{--nx-r:4px}
+[data-nx-corner="sharp"] .nx-btn,[data-nx-corner="sharp"] .nx-chip,[data-nx-corner="sharp"] .nx-field{border-radius:4px}
+[data-nx-corner="cut"]{--nx-r:0px;--nx-cut:14px}
+[data-nx-corner="cut"] .nx-surface,[data-nx-corner="cut"] .nx-btn{border-radius:0;
+  clip-path:polygon(var(--nx-cut) 0,calc(100% - var(--nx-cut)) 0,100% var(--nx-cut),100% calc(100% - var(--nx-cut)),calc(100% - var(--nx-cut)) 100%,var(--nx-cut) 100%,0 calc(100% - var(--nx-cut)),0 var(--nx-cut))}

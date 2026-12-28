@@ -1,0 +1,1 @@
+{"nx":1,"name":"heartbeat","w":100,"h":100,"dur":1100,"loop":true,"ease":"out","layers":[{"shape":"heart","x":50,"y":50,"size":40,"fill":"#FF4D79","scale":[[0,1],[150,1.2],[300,1],[450,1.12],[700,1],[1100,1]],"ease":"inOut"}]}

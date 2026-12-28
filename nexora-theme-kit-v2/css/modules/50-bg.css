@@ -1,0 +1,210 @@
+/* ===== Latar - <html data-nx-bg="auto|mesh|galaxy|petals|hearts|bubbles|clouds|waves|scales|batik|embers|fruit|gradient|solid|photo">
+   Markup (JS mengisi <i> otomatis; tanpa JS tulis 18 elemen <i>):  <div class="nx-bg"><i></i>x18</div>
+   Foto: --nx-photo:url(foto.jpg) ; --nx-dim:.3 ; --nx-photo-blur:8px ===== */
+.nx-bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:rgb(var(--nx-bg-rgb));transition:background-color .55s}
+.nx-bg::before{content:"";position:absolute;inset:-12%;
+  background:
+    radial-gradient(55% 45% at 15% 12%,rgba(var(--nx-mesh1-rgb),.85),transparent 70%),
+    radial-gradient(50% 45% at 90% 32%,rgba(var(--nx-mesh2-rgb),.80),transparent 70%),
+    radial-gradient(60% 50% at 30% 95%,rgba(var(--nx-mesh3-rgb),.80),transparent 70%),
+    radial-gradient(35% 30% at 85% 78%,rgba(var(--nx-accent-rgb),.22),transparent 70%);
+  animation:nx-mesh 38s ease-in-out infinite alternate}
+.nx-bg{filter:none}
+.nx-bg>i{position:absolute;display:none;--dd:calc(var(--d) / var(--nx-bgspeed,1))}
+.nx-bg>canvas.nx-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+[data-nx-engine="canvas"] .nx-bg>i{display:none!important}
+
+[data-nx-bg="solid"] .nx-bg::before{display:none}
+[data-nx-bg="gradient"] .nx-bg::before{animation:none;inset:0;
+  background:linear-gradient(160deg,rgba(var(--nx-mesh1-rgb),.9),rgba(var(--nx-mesh2-rgb),.7) 55%,rgba(var(--nx-mesh3-rgb),.9))}
+[data-nx-bg="photo"] .nx-bg::before{animation:none;inset:-24px;background:var(--nx-photo,none) center/cover no-repeat;filter:blur(var(--nx-photo-blur,0px))}
+[data-nx-bg="photo"] .nx-bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,var(--nx-dim,.25))}
+
+/* galaxy: bintang berkelip + bintang jatuh */
+[data-nx-bg="galaxy"] .nx-bg>i,
+[data-nx-theme="aurora"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="midnight"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="kosmik"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="nebula"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="andromeda"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="bimasakti"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="eclipse"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="stardust"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="pulsar"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="cyberpunk"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="mori"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i {display:block;left:var(--x);top:var(--y);width:var(--s);height:var(--s);border-radius:50%;background:var(--nx-star);
+  box-shadow:0 0 8px 1px var(--nx-star);opacity:0;animation:nx-twinkle calc(var(--dd)/4) ease-in-out infinite;animation-delay:var(--dl)}
+[data-nx-bg="galaxy"] .nx-bg::after,
+[data-nx-theme="aurora"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="midnight"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="kosmik"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="nebula"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="andromeda"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="bimasakti"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="eclipse"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="stardust"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="pulsar"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="cyberpunk"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after,
+[data-nx-theme="mori"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after {content:"";position:absolute;top:8%;left:70%;width:120px;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,transparent,var(--nx-star));transform:rotate(-35deg) translateX(0);opacity:0;animation:nx-shoot 9s ease-in 2s infinite}
+
+/* petals: kelopak / daun jatuh */
+[data-nx-bg="petals"] .nx-bg>i,
+[data-nx-theme="sakura"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="forest"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="matcha"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i {display:block;left:var(--x);top:-6%;width:calc(var(--s)*1.8);height:calc(var(--s)*1.3);border-radius:80% 0 80% 0;
+  background:rgba(var(--nx-accent-rgb),.5);animation:nx-fall var(--dd) linear infinite;animation-delay:var(--dl)}
+[data-nx-bg="petals"] .nx-bg>i:nth-child(even),
+[data-nx-theme="sakura"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(even),
+[data-nx-theme="forest"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(even),
+[data-nx-theme="matcha"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(even) {background:rgba(var(--nx-mesh2-rgb),.8)}
+
+/* hearts: hati naik */
+[data-nx-bg="hearts"] .nx-bg>i,
+[data-nx-theme="cute"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i {display:block;left:var(--x);bottom:-8%;animation:nx-rise var(--dd) ease-in infinite;animation-delay:var(--dl)}
+[data-nx-bg="hearts"] .nx-bg>i::before,
+[data-nx-theme="cute"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before {content:"\2665";font-size:calc(var(--s)*3.2);color:rgba(var(--nx-accent-rgb),.5)}
+[data-nx-bg="hearts"] .nx-bg>i:nth-child(3n),
+[data-nx-theme="cute"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n) {--s:11px}
+
+/* bubbles: gelembung naik */
+[data-nx-bg="bubbles"] .nx-bg>i,
+[data-nx-theme="cuty"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="boba"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="samudra"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i {display:block;left:var(--x);bottom:-8%;width:calc(var(--s)*3);height:calc(var(--s)*3);border-radius:50%;
+  border:1.5px solid rgba(var(--nx-accent-rgb),.45);background:radial-gradient(circle at 30% 30%,rgba(255,255,255,.55),rgba(255,255,255,.08) 60%);
+  animation:nx-rise var(--dd) ease-in infinite;animation-delay:var(--dl)}
+
+/* clouds: awan berarak (6 pertama) */
+[data-nx-bg="clouds"] .nx-bg>i:nth-child(-n+6),
+[data-nx-theme="marshmallow"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(-n+6) {display:block;left:-45%;top:var(--y);width:calc(var(--s)*26);height:calc(var(--s)*7);border-radius:999px;
+  background:var(--nx-cloud);filter:blur(12px);animation:nx-drift calc(var(--dd)*3) linear infinite;animation-delay:var(--dl)}
+
+/* waves: ombak berlapis (3 pertama) */
+[data-nx-bg="waves"] .nx-bg>i:nth-child(-n+3),
+[data-nx-theme="rorokidul"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(-n+3) {display:block;left:-25%;width:150vmax;height:150vmax;border-radius:43%;animation:nx-spin calc(var(--dd)*.9) linear infinite}
+[data-nx-bg="waves"] .nx-bg>i:nth-child(1),
+[data-nx-theme="rorokidul"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(1) {top:66vh;background:rgba(var(--nx-mesh2-rgb),.32)}
+[data-nx-bg="waves"] .nx-bg>i:nth-child(2),
+[data-nx-theme="rorokidul"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(2) {top:73vh;background:rgba(var(--nx-mesh1-rgb),.34);animation-direction:reverse}
+[data-nx-bg="waves"] .nx-bg>i:nth-child(3),
+[data-nx-theme="rorokidul"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3) {top:80vh;background:rgba(var(--nx-accent-rgb),.22)}
+
+/* scales: sisik berkilau */
+[data-nx-bg="scales"] .nx-bg::after,
+[data-nx-theme="blorong"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after {content:"";position:absolute;inset:0;opacity:.5;
+  background-image:
+    radial-gradient(circle at 50% 100%,transparent 56%,rgba(var(--nx-accent-rgb),.45) 58%,rgba(var(--nx-accent-rgb),.45) 63%,transparent 65%),
+    radial-gradient(circle at 50% 100%,transparent 56%,rgba(var(--nx-mesh1-rgb),.55) 58%,rgba(var(--nx-mesh1-rgb),.55) 63%,transparent 65%);
+  background-size:36px 36px,36px 36px;background-position:0 0,18px 18px;animation:nx-shimmer 7s ease-in-out infinite alternate}
+[data-nx-bg="scales"] .nx-bg>i:nth-child(-n+5),
+[data-nx-theme="blorong"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(-n+5) {display:block;left:var(--x);top:var(--y);width:calc(var(--s)*2);height:calc(var(--s)*2);border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.9),transparent 70%);animation:nx-twinkle calc(var(--dd)/3) ease-in-out infinite;animation-delay:var(--dl)}
+
+/* batik: pola bergeser */
+[data-nx-bg="batik"] .nx-bg::after,
+[data-nx-theme="batiksogan"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg::after {content:"";position:absolute;inset:0;opacity:.7;
+  background-image:
+    radial-gradient(circle,transparent 44%,rgba(var(--nx-accent-rgb),.32) 46%,rgba(var(--nx-accent-rgb),.32) 52%,transparent 54%),
+    repeating-conic-gradient(rgba(var(--nx-accent-rgb),.10) 0 25%,transparent 0 50%);
+  background-size:52px 52px,52px 52px;background-position:0 0,26px 26px;animation:nx-pan 90s linear infinite}
+
+/* embers: percikan naik */
+[data-nx-bg="embers"] .nx-bg>i,
+[data-nx-theme="supernova"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="wayang"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i {display:block;left:var(--x);bottom:-6%;width:var(--s);height:var(--s);border-radius:50%;
+  background:radial-gradient(circle,#fff8,#fdba74 40%,#ea580c 70%,transparent);animation:nx-rise var(--dd) ease-in infinite,nx-flicker 1.3s steps(2) infinite;animation-delay:var(--dl)}
+
+/* fruit: buah melayang (emoji dari --nx-g1..3 milik tema) */
+[data-nx-bg="fruit"] .nx-bg>i,
+[data-nx-theme="strawberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="mango"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="watermelon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="lemon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="blueberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="grape"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="orange"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="avocado"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i,
+[data-nx-theme="dragonfruit"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i {display:block;left:var(--x);bottom:-8%;font-size:calc(var(--s)*3.4);animation:nx-rise var(--dd) ease-in-out infinite;animation-delay:var(--dl)}
+[data-nx-bg="fruit"] .nx-bg>i::before,
+[data-nx-theme="strawberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="mango"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="watermelon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="lemon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="blueberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="grape"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="orange"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="avocado"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before,
+[data-nx-theme="dragonfruit"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i::before {content:var(--nx-g1)}
+[data-nx-bg="fruit"] .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="strawberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="mango"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="watermelon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="lemon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="blueberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="grape"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="orange"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="avocado"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before,
+[data-nx-theme="dragonfruit"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+2)::before {content:var(--nx-g2)}
+[data-nx-bg="fruit"] .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="strawberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="mango"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="watermelon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="lemon"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="blueberry"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="grape"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="orange"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="avocado"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before,
+[data-nx-theme="dragonfruit"]:is([data-nx-bg="auto"],:not([data-nx-bg])) .nx-bg>i:nth-child(3n+3)::before {content:var(--nx-g3)}
+
+/* rain: hujan deras */
+[data-nx-bg="rain"] .nx-bg>i {display:block;left:var(--x);top:-8%;width:1.5px;height:calc(var(--s)*4.5);border-radius:2px;
+  background:linear-gradient(transparent,rgba(var(--nx-text-rgb),.45));animation:nx-rain calc(var(--dd)/9) linear infinite;animation-delay:var(--dl)}
+
+/* snow: salju */
+[data-nx-bg="snow"] .nx-bg>i {display:block;left:var(--x);top:-6%;width:calc(var(--s)*.9);height:calc(var(--s)*.9);border-radius:50%;
+  background:var(--nx-star);box-shadow:0 0 6px var(--nx-star);opacity:.8;animation:nx-fall calc(var(--dd)*1.4) linear infinite;animation-delay:var(--dl)}
+
+/* fireflies: kunang-kunang */
+[data-nx-bg="fireflies"] .nx-bg>i {display:block;left:var(--x);top:var(--y);width:calc(var(--s)*.8);height:calc(var(--s)*.8);border-radius:50%;
+  background:#F2F9B0;box-shadow:0 0 10px 3px rgba(226,245,120,.8);opacity:0;
+  animation:nx-firefly calc(var(--dd)/1.5) ease-in-out infinite,nx-twinkle calc(var(--dd)/5) ease-in-out infinite;animation-delay:var(--dl)}
+
+/* orbs: bola cahaya lembut (6 pertama) */
+[data-nx-bg="orbs"] .nx-bg>i:nth-child(-n+6) {display:block;left:var(--x);top:var(--y);width:calc(var(--s)*16);height:calc(var(--s)*16);border-radius:50%;
+  background:radial-gradient(circle,rgba(var(--nx-accent-rgb),.22),transparent 70%);filter:blur(10px);animation:nx-orb var(--dd) ease-in-out infinite alternate;animation-delay:var(--dl)}
+
+@keyframes nx-rain{0%{transform:translate3d(0,-10vh,0)}100%{transform:translate3d(-30px,112vh,0)}}
+@keyframes nx-firefly{0%{transform:translate(0,0)}25%{transform:translate(30px,-20px)}50%{transform:translate(-10px,-45px)}75%{transform:translate(-35px,-15px)}100%{transform:translate(0,0)}}
+@keyframes nx-orb{0%{transform:translate(0,0) scale(1)}100%{transform:translate(40px,-30px) scale(1.25)}}
+
+@keyframes nx-mesh{0%{transform:translate3d(-3%,-2%,0) scale(1)}100%{transform:translate3d(4%,3%,0) scale(1.12)}}
+@keyframes nx-twinkle{0%,100%{opacity:0;transform:scale(.5)}50%{opacity:calc(var(--k,.9) * var(--nx-bright,1));transform:scale(1)}}
+@keyframes nx-shoot{0%{opacity:0;transform:rotate(-35deg) translateX(0)}6%{opacity:.95}18%{opacity:0;transform:rotate(-35deg) translateX(-420px)}100%{opacity:0}}
+@keyframes nx-fall{0%{transform:translate3d(0,-10vh,0) rotate(0)}100%{transform:translate3d(var(--sw,20px),112vh,0) rotate(360deg)}}
+@keyframes nx-rise{0%{transform:translate3d(0,0,0) scale(.7);opacity:0}12%{opacity:calc(.9 * var(--nx-bright,1))}100%{transform:translate3d(var(--sw,20px),-112vh,0) scale(1.1);opacity:0}}
+@keyframes nx-drift{0%{transform:translateX(0)}100%{transform:translateX(190vw)}}
+@keyframes nx-spin{to{transform:rotate(360deg)}}
+@keyframes nx-flicker{0%{filter:brightness(1)}50%{filter:brightness(1.6)}}
+@keyframes nx-shimmer{0%{opacity:.25}100%{opacity:.6}}
+@keyframes nx-pan{to{background-position:520px 520px,546px 546px}}
+
+/* partikel latar: 18 elemen <i> di dalam .nx-bg (GENERATED) */
+.nx-bg>i:nth-child(1){--x:83%;--y:16%;--s:3.2px;--d:14.4s;--dl:-4.5s;--sw:-27px;--k:0.84}
+.nx-bg>i:nth-child(2){--x:71%;--y:13%;--s:7.1px;--d:10.5s;--dl:-1.9s;--sw:-11px;--k:0.75}
+.nx-bg>i:nth-child(3){--x:5%;--y:73%;--s:4.4px;--d:20.4s;--dl:-10.9s;--sw:-12px;--k:0.72}
+.nx-bg>i:nth-child(4){--x:37%;--y:2%;--s:8.3px;--d:12.6s;--dl:-8.5s;--sw:-5px;--k:0.58}
+.nx-bg>i:nth-child(5){--x:45%;--y:15%;--s:3.6px;--d:11.5s;--dl:-16.9s;--sw:37px;--k:0.63}
+.nx-bg>i:nth-child(6){--x:7%;--y:60%;--s:6.8px;--d:25.6s;--dl:-7.6s;--sw:30px;--k:0.65}
+.nx-bg>i:nth-child(7){--x:82%;--y:81%;--s:9.2px;--d:15.8s;--dl:-3.8s;--sw:-32px;--k:0.52}
+.nx-bg>i:nth-child(8){--x:31%;--y:39%;--s:9.9px;--d:23.7s;--dl:-17.3s;--sw:8px;--k:0.64}
+.nx-bg>i:nth-child(9){--x:83%;--y:48%;--s:4.1px;--d:15.7s;--dl:-13.4s;--sw:-31px;--k:0.80}
+.nx-bg>i:nth-child(10){--x:23%;--y:70%;--s:8.1px;--d:12.6s;--dl:-7.6s;--sw:31px;--k:0.61}
+.nx-bg>i:nth-child(11){--x:43%;--y:9%;--s:4.6px;--d:10.5s;--dl:-6.3s;--sw:-6px;--k:0.53}
+.nx-bg>i:nth-child(12){--x:74%;--y:93%;--s:5.2px;--d:20.5s;--dl:-7.9s;--sw:18px;--k:0.57}
+.nx-bg>i:nth-child(13){--x:19%;--y:33%;--s:8.2px;--d:18.6s;--dl:-14.9s;--sw:14px;--k:0.95}
+.nx-bg>i:nth-child(14){--x:53%;--y:48%;--s:4.5px;--d:26.0s;--dl:-10.2s;--sw:-29px;--k:0.88}
+.nx-bg>i:nth-child(15){--x:16%;--y:21%;--s:7.4px;--d:22.7s;--dl:-8.4s;--sw:-32px;--k:0.69}
+.nx-bg>i:nth-child(16){--x:78%;--y:61%;--s:6.7px;--d:25.5s;--dl:-17.2s;--sw:-39px;--k:0.84}
+.nx-bg>i:nth-child(17){--x:16%;--y:89%;--s:9.2px;--d:22.0s;--dl:-15.4s;--sw:3px;--k:0.56}
+.nx-bg>i:nth-child(18){--x:57%;--y:22%;--s:6.2px;--d:25.3s;--dl:-17.5s;--sw:-7px;--k:0.99}

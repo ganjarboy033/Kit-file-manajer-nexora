@@ -1,0 +1,11 @@
+/* ===== Tingkat gerak - <html data-nx-motion="premium|calm|off" data-nx-animbg="on|off"> ===== */
+[data-nx-motion="calm"] .nx-bg::before{animation:none}
+[data-nx-motion="calm"] .nx-bg>i{animation-duration:calc(var(--dd)*2.2)}
+[data-nx-motion="calm"] .nx-bg::after{animation-duration:20s}
+[data-nx-motion="off"] *,[data-nx-motion="off"] *::before,[data-nx-motion="off"] *::after{animation:none!important;transition:none!important}
+[data-nx-motion="off"] .nx-loader *,[data-nx-motion="off"] .nx-loader{opacity:.8}
+[data-nx-animbg="off"] .nx-bg,[data-nx-animbg="off"] .nx-bg *,[data-nx-animbg="off"] .nx-bg::before,[data-nx-animbg="off"] .nx-bg::after{animation:none!important}
+@media (prefers-reduced-motion:reduce){
+  .nx-bg,.nx-bg *,.nx-bg::before,.nx-bg::after{animation:none!important}
+  .nx-tabs,.nx-tabs *,.nx-tabs::before,.nx-tabs::after{transition-duration:.01ms!important}
+}

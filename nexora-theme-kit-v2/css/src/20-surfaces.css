@@ -1,0 +1,37 @@
+/* ===== Surface (kartu) - pilih dengan <html data-nx-surface="glass|material-you|flat|neumorph|3d|outline|clay|transparent|solid|neon"> ===== */
+.nx-surface{position:relative;border-radius:var(--nx-r);color:var(--nx-text);
+  background:rgba(var(--nx-surface-rgb),var(--nx-alpha));transition:background .5s,box-shadow .3s,border-color .3s,transform .18s}
+:is([data-nx-surface="glass"],:not([data-nx-surface])) .nx-surface{
+  background:
+    linear-gradient(135deg,rgba(255,255,255,var(--nx-sheen-a)),transparent 50%,rgba(255,255,255,var(--nx-sheen-b))),
+    rgba(var(--nx-surface-rgb),var(--nx-alpha));
+  border:1px solid transparent;
+  box-shadow:0 8px 24px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,var(--nx-edge-a)),inset 0 -1px 0 rgba(255,255,255,var(--nx-edge-b));
+  backdrop-filter:blur(var(--nx-blur));-webkit-backdrop-filter:blur(var(--nx-blur))}
+[data-nx-surface="material-you"] .nx-surface{
+  background:linear-gradient(rgba(var(--nx-accent-rgb),.10),rgba(var(--nx-accent-rgb),.10)),rgba(var(--nx-surface-rgb),calc(var(--nx-alpha) + .3));
+  border:0;box-shadow:none}
+[data-nx-surface="flat"] .nx-surface{background:rgba(var(--nx-surface-rgb),calc(var(--nx-alpha) + .25));border:0;box-shadow:none}
+[data-nx-surface="neumorph"] .nx-surface{background:rgb(var(--nx-variant-rgb));border:0;
+  box-shadow:9px 9px 20px var(--nx-nm-lo),-9px -9px 20px var(--nx-nm-hi)}
+[data-nx-surface="neumorph"] .nx-surface:active,[data-nx-surface="neumorph"] .nx-surface[aria-pressed="true"]{
+  box-shadow:inset 6px 6px 14px var(--nx-nm-lo),inset -6px -6px 14px var(--nx-nm-hi)}
+[data-nx-surface="3d"] .nx-surface{
+  background:linear-gradient(180deg,rgba(255,255,255,calc(var(--nx-sheen-a) * .6)),transparent 55%),rgb(var(--nx-surface-rgb));
+  border:1px solid rgba(255,255,255,var(--nx-edge-a));
+  box-shadow:0 6px 0 rgba(var(--nx-text-rgb),.22),0 14px 18px rgba(0,0,0,.18)}
+[data-nx-surface="3d"] .nx-surface.nx-pressable:active{transform:translateY(5px);box-shadow:0 1px 0 rgba(var(--nx-text-rgb),.22),0 3px 6px rgba(0,0,0,.18)}
+[data-nx-surface="outline"] .nx-surface{background:rgba(var(--nx-surface-rgb),.10);border:1.5px solid rgba(var(--nx-accent-rgb),.65);box-shadow:none}
+[data-nx-surface="clay"] .nx-surface{background:rgb(var(--nx-surface-rgb));border:0;
+  box-shadow:inset 7px 7px 14px rgba(255,255,255,.75),inset -7px -7px 14px rgba(var(--nx-accent-rgb),.20),0 12px 22px rgba(var(--nx-accent-rgb),.20)}
+[data-nx-surface="transparent"] .nx-surface{background:rgba(var(--nx-surface-rgb),.10);border:1px solid rgba(255,255,255,.28);box-shadow:none;
+  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+[data-nx-surface="solid"] .nx-surface{background:rgb(var(--nx-surface-rgb));border:1px solid rgba(var(--nx-text-rgb),.08);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+[data-nx-surface="neon"] .nx-surface{background:rgba(var(--nx-variant-rgb),.82);border:1px solid var(--nx-accent);
+  box-shadow:0 0 14px rgba(var(--nx-accent-rgb),.55),inset 0 0 14px rgba(var(--nx-accent-rgb),.18)}
+
+/* ===== Level kaca (preset Mori) - <html data-nx-glass="off|subtle|deep">. Alpha & blur diatur lewat /glass (JS) atau --nx-alpha/--nx-blur. ===== */
+[data-nx-glass="off"] .nx-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background-color:rgb(var(--nx-surface-rgb));background-image:none}
+[data-nx-glass="subtle"] .nx-surface{backdrop-filter:blur(8px) saturate(120%);-webkit-backdrop-filter:blur(8px) saturate(120%);border-color:rgba(var(--nx-text-rgb),.18)}
+[data-nx-glass="deep"] .nx-surface{backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);
+  border-color:rgba(var(--nx-text-rgb),.22);box-shadow:0 10px 32px rgba(0,0,0,.08),inset 0 1px 1px rgba(255,255,255,.25)}

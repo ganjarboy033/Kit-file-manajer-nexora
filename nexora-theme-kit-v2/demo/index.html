@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="id" data-nx-theme="liquid">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#CFD6E2">
+<title>Nexora Theme Kit v2 - Playground</title>
+<link rel="stylesheet" href="../css/nexora.css">
+<style>
+  body{margin:0;padding:16px 16px 120px;max-width:760px;margin-inline:auto}
+  h1{font-size:1.6rem;margin:0 0 4px}
+  h2{font-size:1.05rem;margin:0 0 10px}
+  p{margin:0 0 10px;line-height:1.5}
+  .block{padding:var(--nx-pad);margin-bottom:var(--nx-gap)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+  .cat{font-size:.78rem;color:var(--nx-muted);margin:10px 0 6px}
+  .nx-console-form input{width:100%;box-sizing:border-box;padding:14px 16px;border-radius:var(--nx-r);border:1px solid rgba(var(--nx-text-rgb),.2);
+    background:rgba(var(--nx-surface-rgb),.9);color:var(--nx-text);font:15px var(--nx-font)}
+  .nx-console-log{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Menlo,monospace;color:var(--nx-muted);margin:8px 0 0;max-height:180px;overflow:auto}
+  .cols{display:grid;grid-template-columns:repeat(var(--nx-cols,3),1fr);gap:10px}
+  .tile{padding:14px;min-height:76px;display:flex;flex-direction:column;justify-content:space-between}
+  .tile b{font-size:.9rem}
+  .loaders{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .lcell{padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;font-size:.78rem;cursor:pointer}
+  .lcell .nx-loader{--nx-loader-size:44px}
+  .lottie{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+  .lottie canvas{width:100%;aspect-ratio:1;display:block}
+  .navdock{position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom,0px));padding:0 12px;display:flex;justify-content:center;z-index:5}
+  .navdock .nx-tabs{max-width:520px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+</style>
+</head>
+<body>
+<div class="block nx-surface">
+  <h1>Nexora Theme Kit v2</h1>
+  <p class="nx-muted">Ketik perintah <code>/</code> di bawah, atau klik chip. Contoh: <code>/material tab you</code>, <code>/kosmik</code>, <code>/galaxy-night</code>, <code>/mori</code>.</p>
+  <div id="console"></div>
+</div>
+
+<div class="block nx-surface">
+  <h2>Pratinjau komponen</h2>
+  <div class="cols" id="tiles"></div>
+  <div class="row" style="margin-top:14px">
+    <button class="nx-btn" id="btnPhoto">Pilih foto latar</button>
+    <button class="nx-btn" data-tonal id="btnRandom">Acak</button>
+    <button class="nx-btn" data-tonal id="btnReset">Reset</button>
+  </div>
+</div>
+
+<div id="sections"></div>
+
+<div class="block nx-surface"><h2>Loader</h2><div class="loaders" id="loaders"></div></div>
+<div class="block nx-surface"><h2>Animasi NxMotion (tiruan Lottie)</h2><div class="lottie" id="lottie"></div></div>
+
+<div class="navdock">
+  <nav class="nx-tabs" role="tablist" aria-label="Navigasi contoh">
+    <button class="nx-tab" role="tab" aria-selected="true"><span class="nx-tab-ico">&#9638;</span><span class="nx-tab-lbl">Foto</span></button>
+    <button class="nx-tab" role="tab" aria-selected="false"><span class="nx-tab-ico">&#9919;</span><span class="nx-tab-lbl">Aman</span></button>
+    <button class="nx-tab" role="tab" aria-selected="false"><span class="nx-tab-ico">&#9733;</span><span class="nx-tab-lbl">Album</span></button>
+    <button class="nx-tab" role="tab" aria-selected="false"><span class="nx-tab-ico">&#8981;</span><span class="nx-tab-lbl">Cari</span></button>
+  </nav>
+</div>
+
+<script src="../js/nexora.registry.js"></script>
+<script src="../js/nexora.js"></script>
+<script src="../js/nexora.lottie-pack.js"></script>
+<script src="../js/nexora.motion.js"></script>
+<script src="../js/nexora.particles.js"></script>
+<script>
+(function () {
+  var R = NX.registry, $ = function (id) { return document.getElementById(id); };
+  NX.init();
+  NX.mountConsole($('console'));
+  NX.tabs.bind(document.querySelector('.nx-tabs'));
+
+  var tiles = $('tiles');
+  ['Unduhan', 'Galeri', 'Riwayat', 'Alat', 'Cadangan', 'Pengaturan'].forEach(function (n, i) {
+    var d = document.createElement('div');
+    d.className = 'nx-surface nx-pressable tile';
+    d.innerHTML = '<b>' + n + '</b><span class="nx-muted" style="font-size:.78rem">' + (i * 13 + 8) + ' item</span>';
+    tiles.appendChild(d);
+  });
+
+  /* chip per domain */
+  var host = $('sections'), groups = [
+    ['theme', 'Tema', null], ['pack', 'Paket satu perintah', null], ['surface', 'Surface (kartu)', 'surface'], ['glass', 'Level kaca', 'glass'],
+    ['tab', 'Gaya tab', 'tab'], ['corner', 'Sudut', 'corner'], ['bg', 'Latar', 'bg'], ['font', 'Font', 'font'], ['mode', 'Mode', 'mode'], ['motion', 'Gerak', 'motion']
+  ];
+  var chipMap = [];
+  groups.forEach(function (g) {
+    var sec = document.createElement('section'); sec.className = 'nx-surface block';
+    sec.innerHTML = '<h2>' + g[1] + '</h2>';
+    var list = g[0] === 'pack' ? R.packs : (g[0] === 'theme' ? R.themes : R[g[0]]);
+    var cats = {};
+    list.forEach(function (it) { (cats[g[0] === 'theme' ? it.category : '_'] = cats[g[0] === 'theme' ? it.category : '_'] || []).push(it); });
+    Object.keys(cats).forEach(function (c) {
+      if (c !== '_') { var h = document.createElement('div'); h.className = 'cat'; h.textContent = c; sec.appendChild(h); }
+      var wrap = document.createElement('div'); wrap.className = 'chips';
+      cats[c].forEach(function (it) {
+        var b = document.createElement('button'); b.className = 'nx-chip'; b.type = 'button';
+        var label = it.name || it.label;
+        b.innerHTML = (g[0] === 'theme' ? '<span class="dot" style="background:#' + it.accent + '"></span>' : '') + label;
+        b.onclick = function () { NX.run(g[0] === 'pack' ? '/' + it.id : '/' + g[0] + ' ' + it.id); };
+        wrap.appendChild(b); chipMap.push({ b: b, key: g[0], id: it.id });
+      });
+      sec.appendChild(wrap);
+    });
+    host.appendChild(sec);
+  });
+  function mark() { chipMap.forEach(function (c) { c.b.setAttribute('aria-pressed', c.key !== 'pack' && NX.state[c.key] === c.id ? 'true' : 'false'); }); }
+  NX.onChange(mark); mark();
+
+  /* loader */
+  var lg = $('loaders');
+  R.loader.forEach(function (l) {
+    var c = document.createElement('div'); c.className = 'nx-surface nx-pressable lcell';
+    var w = document.createElement('div'); NX.mountLoader(w, l.id);
+    c.appendChild(w); c.appendChild(document.createTextNode(l.label));
+    c.onclick = function () { NX.run('/loader ' + l.id); };
+    lg.appendChild(c);
+  });
+
+  /* lottie */
+  var lt = $('lottie');
+  R.lottie.forEach(function (a) {
+    var c = document.createElement('div'); c.className = 'nx-surface nx-pressable lcell';
+    var cv = document.createElement('canvas'); c.appendChild(cv); c.appendChild(document.createTextNode(a.label));
+    lt.appendChild(c);
+    var ctl = NX.motion.play(cv, a.id);
+    c.onclick = function () { ctl.restart(); NX.run('/lottie ' + a.id); };
+  });
+
+  $('btnPhoto').onclick = function () { NX.run('/bg photo'); };
+  $('btnRandom').onclick = function () { NX.run('/random'); };
+  $('btnReset').onclick = function () { NX.run('/reset'); };
+})();
+</script>
+</body>
+</html>
