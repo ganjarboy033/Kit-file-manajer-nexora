@@ -1,0 +1,105 @@
+=== ALISAGIT BUILD LOG EXPORT (ERROR SAJA) ===
+Repositori : ganjarboy033/Kit-file-manajer-nexora
+Build      : Build NexFM APK
+Job        : build
+Run ID     : #52345618552
+Total Baris: 421 | Error Terdeteksi: 19 | Warning: 18
+Diekspor   : 2026-12-29 00:21:08
+========================================================================
+
+L    3       2026-12-28T17:16:49.2330520Z Hosted Compute Agent
+L    4       2026-12-28T17:16:49.2331118Z Version: 20261207.648
+L    5       2026-12-28T17:16:49.2331779Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+L    6 [ERR] 2026-12-28T17:16:49.2332478Z Build Date: 2026-12-07T12:11:09Z
+L    7       2026-12-28T17:16:49.2333113Z Worker ID: {032fcb67-ca2b-4c10-b7ac-f210eacc3e7b}
+L    8       2026-12-28T17:16:49.2333838Z Region: eastus2
+L    9       2026-12-28T17:16:49.2334383Z Cloud: Azure
+L   14       2026-12-28T17:16:49.2338437Z LTS
+L   15       2026-12-28T17:16:49.2338920Z ##[endgroup]
+L   16       2026-12-28T17:16:49.2339526Z ##[group]Runner Image
+L   17 [ERR] 2026-12-28T17:16:49.2340109Z Image: ubuntu-26.04
+L   18       2026-12-28T17:16:49.2340671Z Version: 20261214.36.1
+L   19 [ERR] 2026-12-28T17:16:49.2341937Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+L   20 [ERR] 2026-12-28T17:16:49.2343682Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+L   21       2026-12-28T17:16:49.2344600Z ##[endgroup]
+L   22       2026-12-28T17:16:49.2345982Z ##[group]GITHUB_TOKEN Permissions
+L   23       2026-12-28T17:16:49.2348305Z Contents: read
+L   24       2026-12-28T17:16:49.2348905Z Metadata: read
+L   25       2026-12-28T17:16:49.2349446Z Packages: read
+L   26       2026-12-28T17:16:49.2350019Z ##[endgroup]
+L   27 [ERR] 2026-12-28T17:16:49.2351952Z Secret source: Actions
+L   28 [ERR] 2026-12-28T17:16:49.2352765Z Cache mode: write
+L   29       2026-12-28T17:16:49.2353615Z Prepare workflow directory
+L   30       2026-12-28T17:16:49.2667885Z Prepare all required actions
+L   31       2026-12-28T17:16:49.2735604Z Getting action download info
+L   33       2026-12-28T17:16:49.7038631Z Download action repository 'actions/setup-java@v4' (SHA:cf277c60eb25467037889841efdb72551f06f6c3)
+L   34       2026-12-28T17:16:50.0980565Z Download action repository 'gradle/actions@v4' (SHA:ed408507eac070d1f99cc633dbcf757c94c7933a)
+L   35       2026-12-28T17:16:50.8878975Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+L   36 [ERR] 2026-12-28T17:16:51.0912737Z Complete job name: build
+L   37       2026-12-28T17:16:51.1651027Z ##[group]Run actions/checkout@v4
+L   38       2026-12-28T17:16:51.1651622Z with:
+L   39       2026-12-28T17:16:51.1652087Z   repository: ganjarboy033/Kit-file-manajer-nexora
+L   42       2026-12-28T17:16:51.1655582Z   ssh-user: git
+L   43       2026-12-28T17:16:51.1655945Z   persist-credentials: true
+L   44       2026-12-28T17:16:51.1656331Z   clean: true
+L   45 [ERR] 2026-12-28T17:16:51.1656728Z   sparse-checkout-cone-mode: true
+L   46       2026-12-28T17:16:51.1657126Z   fetch-depth: 1
+L   47       2026-12-28T17:16:51.1657484Z   fetch-tags: false
+L   48       2026-12-28T17:16:51.1657828Z   show-progress: true
+L  119       2026-12-28T17:16:51.9854476Z with:
+L  120       2026-12-28T17:16:51.9854684Z   distribution: temurin
+L  121       2026-12-28T17:16:51.9854914Z   java-version: 17
+L  122 [ERR] 2026-12-28T17:16:51.9855131Z   java-package: jdk
+L  123       2026-12-28T17:16:51.9855627Z   check-latest: false
+L  124       2026-12-28T17:16:51.9855867Z   server-id: github
+L  125 [ERR] 2026-12-28T17:16:51.9856099Z   server-username: GITHUB_ACTOR
+L  126       2026-12-28T17:16:51.9856356Z   server-password: GITHUB_TOKEN
+L  127       2026-12-28T17:16:51.9856634Z   overwrite-settings: true
+L  128       2026-12-28T17:16:51.9856870Z   job-status: success
+L  160       2026-12-28T17:16:52.2014003Z   add-job-summary-as-pr-comment: never
+L  161       2026-12-28T17:16:52.2014445Z   dependency-graph: disabled
+L  162       2026-12-28T17:16:52.2014840Z   dependency-graph-report-dir: dependency-graph-reports
+L  163 [ERR] 2026-12-28T17:16:52.2015538Z   dependency-graph-continue-on-failure: true
+L  164       2026-12-28T17:16:52.2015916Z   build-scan-publish: false
+L  165       2026-12-28T17:16:52.2016233Z   validate-wrappers: true
+L  166       2026-12-28T17:16:52.2016709Z   allow-snapshot-wrappers: false
+L  265       2026-12-28T17:17:55.3587166Z > Task :app:mergeReleaseNativeLibs
+L  266       2026-12-28T17:18:02.2553148Z 
+L  267       2026-12-28T17:18:02.2554332Z > Task :app:stripReleaseDebugSymbols
+L  268 [ERR] 2026-12-28T17:18:02.2587010Z Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+L  269       2026-12-28T17:18:03.5531120Z 
+L  270       2026-12-28T17:18:03.5586764Z > Task :app:extractReleaseNativeSymbolTables
+L  271       2026-12-28T17:18:03.6576772Z > Task :app:checkReleaseDuplicateClasses
+L  331       2026-12-28T17:19:49.1646386Z > Task :app:mergeDebugNativeLibs
+L  332       2026-12-28T17:19:49.1685701Z 
+L  333       2026-12-28T17:19:49.1776188Z > Task :app:stripDebugDebugSymbols
+L  334 [ERR] 2026-12-28T17:19:49.1806512Z Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+L  335       2026-12-28T17:19:49.1925701Z 
+L  336       2026-12-28T17:19:49.1996148Z > Task :app:validateSigningDebug FAILED
+L  337       2026-12-28T17:19:50.5546644Z > Task :app:mergeReleaseJavaResource
+L  349       2026-12-28T17:20:29.4520832Z 
+L  350       2026-12-28T17:20:29.4565051Z 
+L  351       2026-12-28T17:20:29.4566836Z [Incubating] Problems report is available at: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/build/reports/problems/problems-report.html
+L  352 [ERR] 2026-12-28T17:20:29.4578240Z FAILURE: Build failed with an exception.
+L  353       2026-12-28T17:20:29.4578662Z 
+L  354       2026-12-28T17:20:29.4623113Z 
+L  355       2026-12-28T17:20:29.4624394Z Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+L  356       2026-12-28T17:20:29.4625574Z 
+L  357 [ERR] 2026-12-28T17:20:29.4626411Z * What went wrong:
+L  358 [ERR] 2026-12-28T17:20:29.4644777Z Execution failed for task ':app:validateSigningDebug'.
+L  359       2026-12-28T17:20:29.4647112Z You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+L  360       2026-12-28T17:20:29.4649066Z > Keystore file '/home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/debug.keystore' not found for signing config 'debugConfig'.
+L  361       2026-12-28T17:20:29.4649986Z 
+L  368       2026-12-28T17:20:29.4653467Z For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+L  369       2026-12-28T17:20:29.4654437Z 68 actionable tasks: 65 executed, 3 up-to-date
+L  370       2026-12-28T17:20:29.4655676Z 
+L  371 [ERR] 2026-12-28T17:20:29.4656337Z BUILD FAILED in 3m 27s
+L  372 [ERR] 2026-12-28T17:20:29.8814117Z ##[error]Process completed with exit code 1.
+L  373       2026-12-28T17:20:29.8997929Z Post job cleanup.
+L  374       2026-12-28T17:20:30.1377592Z In post-action step
+L  375       2026-12-28T17:20:30.1389141Z ##[group]Stopping Gradle daemons
+L  417       2026-12-28T17:20:37.3053750Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+L  418       2026-12-28T17:20:37.3086291Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+L  419       2026-12-28T17:20:37.3449284Z Cleaning up orphan processes
+L  420 [ERR] 2026-12-28T17:20:37.3741624Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-java@v4, gradle/actions/setup-gradle@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+L  421       
