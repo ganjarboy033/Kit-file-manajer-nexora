@@ -211,11 +211,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private var activeIdx = prefs.getInt(KEY_ACTIVE_TAB, 0).coerceIn(0, panes.lastIndex)
     private var hidden = prefs.getBoolean("hidden", false)
     private var sort = prefs.getInt("sort", 0)
+    private var fullScreen = false
     private var globalFilter = ""
     private var pendingHighlight: HighlightTarget? = null
 
     private var densityConfig = UiDensityConfig(
         compactMode = prefs.getBoolean("ui_compact", false),
+        superCompactMode = prefs.getBoolean("ui_super_compact", false),
+        autoHideBars = prefs.getBoolean("ui_auto_hide_bars", true),
         rowTextSp = prefs.getFloat("ui_text_sp", 12.5f),
         rowPaddingDp = prefs.getInt("ui_row_pad", 7),
         showFolderCounts = prefs.getBoolean("ui_folder_counts", false),
@@ -232,6 +235,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             history = loadHistory(),
             bookmarks = bookmarks().toList(),
             densityConfig = densityConfig,
+            fullScreen = fullScreen,
             mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
             mrFindHistory = loadMrHistory(MR_HIST_FIND),
             mrReplaceHistory = loadMrHistory(MR_HIST_REPLACE),
@@ -471,9 +475,40 @@ class Ops(app: Application) : AndroidViewModel(app) {
         densityConfig = if (compact) {
             densityConfig.copy(compactMode = true, rowTextSp = 11f, rowPaddingDp = 3)
         } else {
-            densityConfig.copy(compactMode = false, rowTextSp = 12.5f, rowPaddingDp = 7)
+            densityConfig.copy(compactMode = false, superCompactMode = false, rowTextSp = 12.5f, rowPaddingDp = 7)
         }
         saveDensity()
+    }
+
+    fun setSuperCompact(enabled: Boolean) {
+        densityConfig = if (enabled) {
+            densityConfig.copy(superCompactMode = true, compactMode = true)
+        } else {
+            densityConfig.copy(superCompactMode = false)
+        }
+        saveDensity()
+    }
+
+    fun toggleSuperCompact() {
+        setSuperCompact(!densityConfig.superCompactMode)
+        toast(if (densityConfig.superCompactMode) "Mode Super Compact aktif" else "Mode Super Compact nonaktif")
+    }
+
+    fun setAutoHideBars(enabled: Boolean) {
+        densityConfig = densityConfig.copy(autoHideBars = enabled)
+        saveDensity()
+    }
+
+    fun setFullScreen(enabled: Boolean) {
+        if (fullScreen == enabled) return
+        fullScreen = enabled
+        emit()
+    }
+
+    fun toggleFullScreen() {
+        fullScreen = !fullScreen
+        dismissModal()
+        emit()
     }
 
     fun setRowTextSp(sp: Float) {
@@ -503,6 +538,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private fun saveDensity() {
         prefs.edit()
             .putBoolean("ui_compact", densityConfig.compactMode)
+            .putBoolean("ui_super_compact", densityConfig.superCompactMode)
+            .putBoolean("ui_auto_hide_bars", densityConfig.autoHideBars)
             .putFloat("ui_text_sp", densityConfig.rowTextSp)
             .putInt("ui_row_pad", densityConfig.rowPaddingDp)
             .putBoolean("ui_folder_counts", densityConfig.showFolderCounts)
@@ -550,6 +587,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 hasPermission = checkStoragePermission(),
                 bookmarks = bookmarks().toList(),
                 densityConfig = densityConfig,
+                fullScreen = fullScreen,
                 mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
                 mrFindHistory = loadMrHistory(MR_HIST_FIND),
                 mrReplaceHistory = loadMrHistory(MR_HIST_REPLACE),
@@ -959,6 +997,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
         val p = panes[activeIdx]
         if (_ui.value.modal !is ActiveModal.None) {
             dismissModal()
+            return true
+        }
+        if (fullScreen) {
+            setFullScreen(false)
             return true
         }
         if (p.sel.isNotEmpty()) {

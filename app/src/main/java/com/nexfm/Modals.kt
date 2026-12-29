@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DensitySmall
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.East
@@ -57,6 +58,8 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -730,6 +733,21 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             }
                             item {
                                 ModalRow(
+                                    if (ui.fullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                    if (ui.fullScreen) "Keluar Mode Full Screen" else "Mode Full Screen",
+                                ) { ops.toggleFullScreen() }
+                            }
+                            item {
+                                ModalRow(
+                                    Icons.Rounded.DensitySmall,
+                                    if (ui.densityConfig.superCompactMode) "Mode Super Compact (Aktif)" else "Mode Super Compact",
+                                ) {
+                                    ops.dismissModal()
+                                    ops.toggleSuperCompact()
+                                }
+                            }
+                            item {
+                                ModalRow(
                                     Icons.Rounded.FormatSize,
                                     "Ukuran Font & Kepadatan (${"%.1f".format(ui.densityConfig.rowTextSp)} sp)",
                                 ) { ops.openFontSettings() }
@@ -843,6 +861,20 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Mode Padat (MT Style)", color = t.palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                 Switch(checked = dc.compactMode, onCheckedChange = { ops.setCompactPreset(it) })
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Mode Super Compact", color = t.palette.text, fontSize = 12.sp)
+                                    Text("Bar atas, bawah & baris file super rapat", color = t.palette.muted, fontSize = 10.sp)
+                                }
+                                Switch(checked = dc.superCompactMode, onCheckedChange = { ops.setSuperCompact(it) })
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Auto-hide bar saat scroll", color = t.palette.text, fontSize = 12.sp)
+                                    Text("Sembunyikan header & tab bar saat scroll ke bawah", color = t.palette.muted, fontSize = 10.sp)
+                                }
+                                Switch(checked = dc.autoHideBars, onCheckedChange = { ops.setAutoHideBars(it) })
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Tampilkan jumlah item folder", color = t.palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))

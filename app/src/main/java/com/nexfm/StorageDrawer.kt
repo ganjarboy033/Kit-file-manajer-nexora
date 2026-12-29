@@ -33,7 +33,10 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DensitySmall
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
@@ -322,6 +325,20 @@ fun LocalStorageDrawer(
                                     }
                                 }
                             }
+                        }
+                        item {
+                            DrawerActionRow(
+                                if (ui.fullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                if (ui.fullScreen) "Keluar Mode Full Screen" else "Mode Full Screen",
+                                if (ui.fullScreen) "Tampilkan kembali bar sistem & ukuran normal" else "Bar sistem tersembunyi, menu & bar tetap super compact",
+                            ) { onDismiss(); ops.toggleFullScreen() }
+                        }
+                        item {
+                            DrawerActionRow(
+                                Icons.Rounded.DensitySmall,
+                                if (ui.densityConfig.superCompactMode) "Mode Super Compact (Aktif)" else "Mode Super Compact",
+                                "Bar atas, bawah & daftar file super rapat",
+                            ) { onDismiss(); ops.toggleSuperCompact() }
                         }
                         item {
                             DrawerActionRow(

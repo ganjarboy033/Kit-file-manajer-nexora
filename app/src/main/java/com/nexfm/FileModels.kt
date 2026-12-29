@@ -87,6 +87,8 @@ data class HighlightTarget(
 
 data class UiDensityConfig(
     val compactMode: Boolean = false,
+    val superCompactMode: Boolean = false,
+    val autoHideBars: Boolean = true,
     val rowTextSp: Float = 12.5f,
     val rowPaddingDp: Int = 7,
     val showFolderCounts: Boolean = false,
@@ -201,6 +203,7 @@ data class OpsUi(
     val lastSearch: ActiveModal.SearchResults? = null,
     val highlightTarget: HighlightTarget? = null,
     val densityConfig: UiDensityConfig = UiDensityConfig(),
+    val fullScreen: Boolean = false,
     val mrPatternHistory: List<String> = emptyList(),
     val mrFindHistory: List<String> = emptyList(),
     val mrReplaceHistory: List<String> = emptyList(),

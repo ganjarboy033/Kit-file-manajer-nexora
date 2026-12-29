@@ -19,6 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -28,6 +29,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -48,6 +55,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +64,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -85,6 +95,8 @@ import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Menu
@@ -103,6 +115,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -117,9 +130,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -133,6 +150,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexfm.ui.background.NexoraBackground
 import com.nexfm.ui.components.GlassSurface
@@ -214,6 +234,22 @@ class Main : ComponentActivity() {
                 var showCreateChoice by remember { mutableStateOf(false) }
                 var showDrawer by remember { mutableStateOf(false) }
                 var showHistorySheet by remember { mutableStateOf(false) }
+                var barsHiddenByScroll by remember { mutableStateOf(false) }
+
+                LaunchedEffect(ui.fullScreen) {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (ui.fullScreen) {
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                        barsHiddenByScroll = false
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+
+                LaunchedEffect(ui.activePane, ui.densityConfig.autoHideBars) {
+                    barsHiddenByScroll = false
+                }
 
                 LaunchedEffect(ui.toast) {
                     val msg = ui.toast
@@ -233,8 +269,20 @@ class Main : ComponentActivity() {
                     }
                 }
 
-                Box(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
                     NexoraBackground()
+
+                    val isLandscape = maxWidth > maxHeight
+                    val isShortScreen = maxHeight < 500.dp
+                    val compactLandscape = isLandscape || isShortScreen
+                    val showFullScreenBtnInHeader = isLandscape || maxWidth >= 420.dp
+                    val activePaneUi = ui.panes[ui.activePane]
+                    val inSelection = activePaneUi.sel.isNotEmpty()
+                    val superCompactBars = ui.densityConfig.superCompactMode || ui.fullScreen
+                    val barsVisibleByScroll = !barsHiddenByScroll || inSelection || !ui.densityConfig.autoHideBars
+                    val showTopBar = barsVisibleByScroll
+                    val showBottomBar = barsVisibleByScroll
+                    val showFloatingExitChip = ui.fullScreen && !showTheme && (!showTopBar || !showFullScreenBtnInHeader)
 
                     val maxLeftPage = (ui.panes.size - 2).coerceAtLeast(0)
                     val pagerState = rememberPagerState(
@@ -254,21 +302,35 @@ class Main : ComponentActivity() {
                         }
                     }
 
+                    val rootInsetsMod = if (ui.fullScreen) {
+                        Modifier.displayCutoutPadding()
+                    } else {
+                        Modifier.safeDrawingPadding()
+                    }
+
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .statusBarsPadding()
-                            .navigationBarsPadding(),
+                            .then(rootInsetsMod),
                     ) {
                         if (!showTheme) {
-                            MainTopBar(
-                                ui = ui,
-                                ops = ops,
-                                pagerState = pagerState,
-                                onOpenDrawer = { showDrawer = true },
-                                onOpenTheme = { showTheme = true },
-                            )
-                            if (!ui.hasPermission) {
+                            AnimatedVisibility(
+                                visible = showTopBar,
+                                enter = slideInVertically(initialOffsetY = { -it }) + expandVertically() + fadeIn(),
+                                exit = slideOutVertically(targetOffsetY = { -it }) + shrinkVertically() + fadeOut(),
+                            ) {
+                                MainTopBar(
+                                    ui = ui,
+                                    ops = ops,
+                                    pagerState = pagerState,
+                                    compactLandscape = compactLandscape,
+                                    superCompactBar = superCompactBars,
+                                    showFullScreenButton = showFullScreenBtnInHeader,
+                                    onOpenDrawer = { showDrawer = true },
+                                    onOpenTheme = { showTheme = true },
+                                )
+                            }
+                            if (!ui.hasPermission && !ui.fullScreen) {
                                 PermissionBanner(
                                     onGrant = {
                                         if (Build.VERSION.SDK_INT >= 30) {
@@ -288,36 +350,67 @@ class Main : ComponentActivity() {
                                 Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(
+                                        horizontal = if (ui.fullScreen) 2.dp else if (compactLandscape) 4.dp else 8.dp,
+                                        vertical = if (ui.fullScreen || compactLandscape) 2.dp else 4.dp,
+                                    ),
                             ) {
-                                val paneWidth = if (ui.panes.size <= 1) maxWidth else (maxWidth - 6.dp) / 2
+                                val paneGap = if (compactLandscape) 2.dp else 6.dp
+                                val paneWidth = if (ui.panes.size <= 1) maxWidth else (maxWidth - paneGap) / 2
                                 HorizontalPager(
                                     state = pagerState,
                                     pageSize = PageSize.Fixed(paneWidth),
-                                    pageSpacing = 6.dp,
+                                    pageSpacing = paneGap,
                                     userScrollEnabled = false,
                                     beyondViewportPageCount = 2,
                                     key = { idx -> ui.panes.getOrNull(idx)?.id ?: idx },
                                     modifier = Modifier.fillMaxSize(),
                                 ) { idx ->
                                     val pane = ui.panes.getOrNull(idx) ?: return@HorizontalPager
-                                    PaneCard(
-                                        pane = pane,
-                                        active = pane.index == ui.activePane,
-                                        oppositeIdx = ops.oppositeIdx(pane.index),
-                                        highlight = ui.highlightTarget,
-                                        densityConfig = ui.densityConfig,
-                                        ops = ops,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                    Row(Modifier.fillMaxSize()) {
+                                        PaneCard(
+                                            pane = pane,
+                                            active = pane.index == ui.activePane,
+                                            oppositeIdx = ops.oppositeIdx(pane.index),
+                                            highlight = ui.highlightTarget,
+                                            densityConfig = ui.densityConfig,
+                                            compactLandscape = compactLandscape,
+                                            superCompactBar = superCompactBars,
+                                            fullScreen = ui.fullScreen,
+                                            onScrollDirection = { hide ->
+                                                if (ui.densityConfig.autoHideBars && !inSelection) {
+                                                    barsHiddenByScroll = hide
+                                                }
+                                            },
+                                            ops = ops,
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        )
+                                        if (compactLandscape && idx < ui.panes.lastIndex) {
+                                            Box(
+                                                Modifier
+                                                    .width(1.dp)
+                                                    .fillMaxHeight()
+                                                    .padding(vertical = 8.dp)
+                                                    .background(Nx.tokens.palette.text.copy(alpha = 0.14f)),
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            MtBottomBar(
-                                pane = ui.panes[ui.activePane],
-                                ops = ops,
-                                onCreate = { showCreateChoice = true },
-                                onOpenHistorySheet = { showHistorySheet = true },
-                            )
+                            AnimatedVisibility(
+                                visible = showBottomBar,
+                                enter = slideInVertically(initialOffsetY = { it }) + expandVertically() + fadeIn(),
+                                exit = slideOutVertically(targetOffsetY = { it }) + shrinkVertically() + fadeOut(),
+                            ) {
+                                MtBottomBar(
+                                    pane = activePaneUi,
+                                    ops = ops,
+                                    compactLandscape = compactLandscape,
+                                    superCompactBar = superCompactBars,
+                                    onCreate = { showCreateChoice = true },
+                                    onOpenHistorySheet = { showHistorySheet = true },
+                                )
+                            }
                         } else {
                             ThemeScreen(
                                 store = store,
@@ -333,11 +426,44 @@ class Main : ComponentActivity() {
                         }
                     }
 
+                    if (showFloatingExitChip) {
+                        GlassSurface(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .displayCutoutPadding()
+                                .padding(top = if (showTopBar) 52.dp else 6.dp, end = 8.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("exit_fullscreen_chip"),
+                            shape = CircleShape,
+                            strong = true,
+                            onClick = { ops.setFullScreen(false) },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FullscreenExit,
+                                    contentDescription = "Keluar Full Screen",
+                                    tint = Nx.tokens.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    "Keluar",
+                                    color = Nx.tokens.palette.text,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
                     MiniAudioCard(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 74.dp),
+                            .padding(bottom = if (showBottomBar) (if (superCompactBars || compactLandscape) 52.dp else 74.dp) else 12.dp),
                     )
 
                     LocalStorageDrawer(
@@ -396,6 +522,9 @@ private fun MainTopBar(
     ui: OpsUi,
     ops: Ops,
     pagerState: androidx.compose.foundation.pager.PagerState,
+    compactLandscape: Boolean,
+    superCompactBar: Boolean,
+    showFullScreenButton: Boolean,
     onOpenDrawer: () -> Unit,
     onOpenTheme: () -> Unit,
 ) {
@@ -410,11 +539,21 @@ private fun MainTopBar(
     var dragAccum by remember { mutableFloatStateOf(0f) }
     var dragStartPage by remember { mutableIntStateOf(0) }
     val latestUi by rememberUpdatedState(ui)
+    val inlineHeader = compactLandscape || superCompactBar
+    val iconSize = when {
+        superCompactBar && compactLandscape -> 15.dp
+        superCompactBar -> 16.dp
+        compactLandscape -> 18.dp
+        else -> 20.dp
+    }
 
     GlassSurface(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .padding(
+                horizontal = if (superCompactBar) 2.dp else if (compactLandscape) 4.dp else 8.dp,
+                vertical = if (superCompactBar || compactLandscape) 0.dp else 2.dp,
+            )
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { delta ->
@@ -472,66 +611,113 @@ private fun MainTopBar(
                     dragAccum = 0f
                 },
             ),
-        shape = CircleShape,
+        shape = if (superCompactBar) RoundedCornerShape(12.dp) else CircleShape,
         strong = true,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            Modifier.fillMaxWidth().padding(horizontal = if (superCompactBar) 0.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onOpenDrawer, modifier = Modifier.testTag("drawer_button")) {
-                Icon(Icons.Rounded.Menu, contentDescription = "Drawer lokal", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Menu, contentDescription = "Drawer lokal", tint = t.palette.text, modifier = Modifier.size(iconSize))
             }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { ops.openPlaces() }
-                    .padding(horizontal = 2.dp, vertical = 2.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (inlineHeader) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { ops.openPlaces() }
+                        .padding(horizontal = if (superCompactBar) 2.dp else 4.dp, vertical = 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (superCompactBar) 4.dp else 6.dp),
+                ) {
                     Text(
                         "NexFM",
                         color = t.palette.text,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.sp,
+                        fontSize = if (superCompactBar) 10.5.sp else 12.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (ui.panes.size > 2) {
                         Text(
                             "· ${active.title} (${ui.activePane + 1}/${ui.panes.size})",
                             color = t.accent,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
+                            fontSize = if (superCompactBar) 9.sp else 10.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        pathText,
+                        color = t.palette.muted,
+                        fontSize = if (superCompactBar) 9.sp else 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { ops.openPlaces() }
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            "NexFM",
+                            color = t.palette.text,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (ui.panes.size > 2) {
+                            Text(
+                                "· ${active.title} (${ui.activePane + 1}/${ui.panes.size})",
+                                color = t.accent,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+                    Text(
+                        pathText,
+                        color = t.palette.muted,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    pathText,
-                    color = t.palette.muted,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
             IconButton(onClick = { ops.promptSearch() }, modifier = Modifier.testTag("search_button")) {
-                Icon(Icons.Rounded.Search, contentDescription = "Cari", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Search, contentDescription = "Cari", tint = t.palette.text, modifier = Modifier.size(iconSize))
             }
             IconButton(onClick = { ops.showSortMenu() }, modifier = Modifier.testTag("sort_button")) {
-                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Urutkan", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Urutkan", tint = t.palette.text, modifier = Modifier.size(iconSize))
+            }
+            if (showFullScreenButton) {
+                IconButton(onClick = { ops.toggleFullScreen() }, modifier = Modifier.testTag("fullscreen_button")) {
+                    Icon(
+                        if (ui.fullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = if (ui.fullScreen) "Keluar Full Screen" else "Mode Full Screen",
+                        tint = if (ui.fullScreen) t.accent else t.palette.text,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
             }
             IconButton(onClick = onOpenTheme, modifier = Modifier.testTag("theme_button")) {
-                Icon(Icons.Rounded.Palette, contentDescription = "Tema Nexora", tint = t.accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Palette, contentDescription = "Tema Nexora", tint = t.accent, modifier = Modifier.size(iconSize))
             }
             IconButton(onClick = { ops.showMainMenu() }, modifier = Modifier.testTag("menu_button")) {
                 Icon(
                     Icons.Rounded.MoreVert,
                     contentDescription = "Menu lainnya",
-                    tint = if (ui.globalFilter.isNotEmpty()) t.accent else t.palette.text,
-                    modifier = Modifier.size(20.dp),
+                    tint = if (ui.globalFilter.isNotEmpty() || ui.densityConfig.superCompactMode) t.accent else t.palette.text,
+                    modifier = Modifier.size(iconSize),
                 )
             }
         }
@@ -565,6 +751,10 @@ private fun PaneCard(
     oppositeIdx: Int,
     highlight: HighlightTarget?,
     densityConfig: UiDensityConfig,
+    compactLandscape: Boolean,
+    superCompactBar: Boolean,
+    fullScreen: Boolean,
+    onScrollDirection: (Boolean) -> Unit,
     ops: Ops,
     modifier: Modifier = Modifier,
 ) {
@@ -585,6 +775,35 @@ private fun PaneCard(
     var viewportHeightPx by remember { mutableFloatStateOf(0f) }
     val latestPane by rememberUpdatedState(pane)
     val latestActive by rememberUpdatedState(active)
+    val latestOnScrollDir by rememberUpdatedState(onScrollDirection)
+    val scrollAccum = remember { floatArrayOf(0f) }
+    val scrollBarConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy != 0f) {
+                    if ((scrollAccum[0] > 0f && dy < 0f) || (scrollAccum[0] < 0f && dy > 0f)) {
+                        scrollAccum[0] = 0f
+                    }
+                    scrollAccum[0] += dy
+                    if (scrollAccum[0] < -36f) {
+                        scrollAccum[0] = 0f
+                        latestOnScrollDir(true)
+                    } else if (scrollAccum[0] > 24f) {
+                        scrollAccum[0] = 0f
+                        latestOnScrollDir(false)
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+            latestOnScrollDir(false)
+        }
+    }
 
     fun resolveIndexAtY(y: Float): Int {
         val visible = listState.layoutInfo.visibleItemsInfo
@@ -650,81 +869,144 @@ private fun PaneCard(
         strong = active,
     ) {
         Column(Modifier.fillMaxSize()) {
-            // Header tetap (tinggi tidak pernah berubah saat item dipilih sehingga daftar tidak lompat!)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(if (active) t.accent.copy(alpha = 0.16f) else t.palette.variant.copy(alpha = 0.25f))
-                    .clickable { ops.selectPane(pane.index) }
-                    .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (active) t.accent else t.palette.variant)
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                if (!toRight) {
-                                    Icon(Icons.Rounded.West, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(9.dp))
-                                }
-                                Text(
-                                    sideLabel,
-                                    color = if (active) t.onAccent else t.palette.muted,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 8.sp,
-                                )
-                                if (toRight) {
-                                    Icon(Icons.Rounded.East, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(9.dp))
+            // Header tetap (strip ultra-ramping di mode super compact / full screen; tanpa tombol naik duplikat karena sudah ada di bar bawah)
+            if (superCompactBar) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (active) t.accent.copy(alpha = 0.16f) else t.palette.variant.copy(alpha = 0.25f))
+                        .clickable { ops.selectPane(pane.index) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (active) t.accent else t.palette.variant)
+                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (!toRight) {
+                                Icon(Icons.Rounded.West, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(8.dp))
+                            }
+                            Text(
+                                sideLabel,
+                                color = if (active) t.onAccent else t.palette.muted,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 7.sp,
+                                lineHeight = 9.sp,
+                            )
+                            if (toRight) {
+                                Icon(Icons.Rounded.East, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(8.dp))
+                            }
+                        }
+                    }
+                    Text(
+                        text = when {
+                            pane.kind == PaneKind.TRASH -> if (pane.canBack) pane.dir.name else "Tempat Sampah"
+                            pane.zip != null -> pane.zip.name
+                            else -> pane.dir.name.ifEmpty { "/" }
+                        },
+                        color = t.palette.text,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = when {
+                            pane.sel.isNotEmpty() -> "Terpilih: ${pane.sel.size}"
+                            pane.kind == PaneKind.TRASH -> "${pane.items.size} item"
+                            else -> "${pane.folders}D·${pane.files}F"
+                        },
+                        color = if (pane.sel.isNotEmpty()) t.accent else t.palette.muted,
+                        fontWeight = if (pane.sel.isNotEmpty()) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 8.sp,
+                        lineHeight = 10.sp,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                val headerVPad = if (compactLandscape) 1.dp else 4.dp
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (active) t.accent.copy(alpha = 0.16f) else t.palette.variant.copy(alpha = 0.25f))
+                        .clickable { ops.selectPane(pane.index) }
+                        .padding(start = 8.dp, end = 2.dp, top = headerVPad, bottom = headerVPad),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (active) t.accent else t.palette.variant)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (!toRight) {
+                                        Icon(Icons.Rounded.West, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(9.dp))
+                                    }
+                                    Text(
+                                        sideLabel,
+                                        color = if (active) t.onAccent else t.palette.muted,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 8.sp,
+                                    )
+                                    if (toRight) {
+                                        Icon(Icons.Rounded.East, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(9.dp))
+                                    }
                                 }
                             }
+                            Text(
+                                text = when {
+                                    pane.kind == PaneKind.TRASH -> if (pane.canBack) pane.dir.name else "Tempat Sampah"
+                                    pane.zip != null -> pane.zip.name
+                                    else -> pane.dir.name.ifEmpty { "/" }
+                                },
+                                color = t.palette.text,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (compactLandscape) 10.sp else 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Text(
                             text = when {
-                                pane.kind == PaneKind.TRASH -> if (pane.canBack) pane.dir.name else "Tempat Sampah"
-                                pane.zip != null -> pane.zip.name
-                                else -> pane.dir.name.ifEmpty { "/" }
+                                pane.sel.isNotEmpty() -> "Terpilih: ${pane.sel.size}"
+                                pane.kind == PaneKind.TRASH -> "${pane.items.size} item · ${pane.freeText} bebas"
+                                compactLandscape -> "${pane.folders}D • ${pane.files}F • ${pane.usedText}/${pane.totalText}"
+                                else -> "${pane.folders} Folder • ${pane.files} File • ${pane.usedText}/${pane.totalText}"
                             },
-                            color = t.palette.text,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
+                            color = if (pane.sel.isNotEmpty()) t.accent else t.palette.muted,
+                            fontWeight = if (pane.sel.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = if (compactLandscape) 8.sp else 9.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = when {
-                            pane.sel.isNotEmpty() -> "Terpilih: ${pane.sel.size}"
-                            pane.kind == PaneKind.TRASH -> "${pane.items.size} item · ${pane.freeText} bebas"
-                            else -> "${pane.folders} Folder • ${pane.files} File • ${pane.usedText}/${pane.totalText}"
-                        },
-                        color = if (pane.sel.isNotEmpty()) t.accent else t.palette.muted,
-                        fontWeight = if (pane.sel.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (pane.kind == PaneKind.TRASH && !pane.canBack && pane.closable) {
-                    IconButton(onClick = { ops.closeTab(pane.index) }) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "Tutup Tempat Sampah",
-                            tint = if (active) t.accent else t.palette.muted,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                } else {
-                    IconButton(onClick = { ops.up(pane.index) }) {
-                        Icon(
-                            Icons.Rounded.ArrowUpward,
-                            contentDescription = "Naik folder di panel $sideLabel",
-                            tint = if (active) t.accent else t.palette.muted,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    if (pane.kind == PaneKind.TRASH && !pane.canBack && pane.closable) {
+                        IconButton(onClick = { ops.closeTab(pane.index) }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Tutup Tempat Sampah",
+                                tint = if (active) t.accent else t.palette.muted,
+                                modifier = Modifier.size(if (compactLandscape) 14.dp else 16.dp),
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = { ops.up(pane.index) }) {
+                            Icon(
+                                Icons.Rounded.ArrowUpward,
+                                contentDescription = "Naik folder di panel $sideLabel",
+                                tint = if (active) t.accent else t.palette.muted,
+                                modifier = Modifier.size(if (compactLandscape) 14.dp else 16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -864,19 +1146,29 @@ private fun PaneCard(
                             }
                         },
                 ) {
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(
+                            top = if (fullScreen || compactLandscape) 2.dp else 4.dp,
+                            bottom = if (fullScreen) 20.dp else if (compactLandscape) 12.dp else 16.dp,
+                        ),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(scrollBarConnection),
+                    ) {
                         itemsIndexed(pane.items, key = { _, it -> it.key }) { idx, item ->
                             FileRow(
                                 item = item,
                                 selected = item.key in pane.sel,
                                 rgbHighlighted = item.key == activeRgbKey,
                                 densityConfig = densityConfig,
+                                compactLandscape = compactLandscape,
                                 isDragged = idx == activeDragIdx,
                                 dragOffsetProvider = { if (idx == activeDragIdx) activeDragOffset.value else 0f },
                                 onTap = { ops.onItemTap(pane.index, item) },
                                 onLongPress = { ops.onItemLongPress(pane.index, item) },
                             )
-                            if (densityConfig.compactMode) {
+                            if (densityConfig.compactMode || densityConfig.superCompactMode) {
                                 HorizontalDivider(thickness = 0.5.dp, color = t.palette.text.copy(alpha = 0.08f))
                             }
                         }
@@ -893,6 +1185,7 @@ private fun FileRow(
     selected: Boolean,
     rgbHighlighted: Boolean,
     densityConfig: UiDensityConfig,
+    compactLandscape: Boolean,
     isDragged: Boolean,
     dragOffsetProvider: () -> Float,
     onTap: () -> Unit,
@@ -950,14 +1243,40 @@ private fun FileRow(
         Modifier
     }
 
-    val compact = densityConfig.compactMode
+    val superCompact = densityConfig.superCompactMode
+    val compact = densityConfig.compactMode || superCompact
     val textScaleFactor = (densityConfig.rowTextSp / 12.5f).coerceIn(0.78f, 1.45f)
-    val iconBoxDp = ((if (compact) 24f else 32f) * textScaleFactor.coerceAtMost(1.25f)).dp
-    val iconInnerDp = ((if (compact) 14f else 18f) * textScaleFactor.coerceAtMost(1.25f)).dp
-    val rowSpacing = if (compact) 6.dp else 8.dp
-    val titleSp = densityConfig.rowTextSp.sp
-    val metaSp = (densityConfig.rowTextSp - 2.2f).coerceAtLeast(8.0f).sp
-    val vPad = densityConfig.rowPaddingDp.dp
+    val iconBoxDp = when {
+        superCompact -> 18.dp
+        compactLandscape -> 22.dp
+        else -> ((if (compact) 24f else 32f) * textScaleFactor.coerceAtMost(1.25f)).dp
+    }
+    val iconInnerDp = when {
+        superCompact -> 12.dp
+        compactLandscape -> 14.dp
+        else -> ((if (compact) 14f else 18f) * textScaleFactor.coerceAtMost(1.25f)).dp
+    }
+    val rowSpacing = when {
+        superCompact -> 5.dp
+        compact || compactLandscape -> 6.dp
+        else -> 8.dp
+    }
+    val titleSp = when {
+        superCompact -> minOf(densityConfig.rowTextSp, 10.5f).sp
+        compactLandscape -> (densityConfig.rowTextSp - 1.0f).coerceAtLeast(10f).sp
+        else -> densityConfig.rowTextSp.sp
+    }
+    val metaSp = if (compactLandscape) {
+        (densityConfig.rowTextSp - 2.8f).coerceAtLeast(7.8f).sp
+    } else {
+        (densityConfig.rowTextSp - 2.2f).coerceAtLeast(8.0f).sp
+    }
+    val vPad = when {
+        superCompact -> 1.5.dp
+        compactLandscape -> (densityConfig.rowPaddingDp - 2).coerceAtLeast(2).dp
+        else -> densityConfig.rowPaddingDp.dp
+    }
+    val showSecondary = !superCompact && info.isNotEmpty()
 
     Row(
         Modifier
@@ -1019,14 +1338,14 @@ private fun FileRow(
                     }
                 }
             }
-            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = vPad),
+            .padding(horizontal = if (superCompact) 5.dp else if (compact) 6.dp else 8.dp, vertical = vPad),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(rowSpacing),
     ) {
         Box(
             Modifier
                 .size(iconBoxDp)
-                .clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))
+                .clip(RoundedCornerShape(if (superCompact) 4.dp else if (compact) 6.dp else 8.dp))
                 .background(if (item.dir) t.accent.copy(alpha = 0.16f) else t.palette.variant.copy(alpha = 0.45f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -1041,12 +1360,21 @@ private fun FileRow(
                 item.name,
                 color = t.palette.text,
                 fontSize = titleSp,
+                lineHeight = if (superCompact) 13.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                 fontWeight = if (item.dir) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (info.isNotEmpty()) {
+            if (showSecondary) {
                 Text(info, color = t.palette.muted, fontSize = metaSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (superCompact && !item.trashOrigin.isNullOrEmpty()) {
+                Text(
+                    "Asal: ${item.trashOrigin}",
+                    color = t.palette.muted,
+                    fontSize = 8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -1072,17 +1400,25 @@ private fun iconFor(item: FileItem): ImageVector {
 private fun MtBottomBar(
     pane: PaneUi,
     ops: Ops,
+    compactLandscape: Boolean,
+    superCompactBar: Boolean,
     onCreate: () -> Unit,
     onOpenHistorySheet: () -> Unit,
 ) {
     val t = Nx.tokens
     val inSelection = pane.sel.isNotEmpty()
     val isSwipingBottomRef = remember { AtomicBoolean(false) }
+    val hideHandle = compactLandscape || superCompactBar
+    val barIconSize = if (superCompactBar) 16.dp else if (compactLandscape) 18.dp else 20.dp
+    val accentIconSize = if (superCompactBar) 17.dp else if (compactLandscape) 20.dp else 22.dp
 
     GlassSurface(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .padding(
+                horizontal = if (superCompactBar) 2.dp else if (compactLandscape) 4.dp else 6.dp,
+                vertical = if (superCompactBar) 0.dp else if (compactLandscape) 1.dp else 4.dp,
+            )
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1133,29 +1469,31 @@ private fun MtBottomBar(
                 }
             }
             .testTag("main_bottom_bar"),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(if (superCompactBar) 12.dp else if (compactLandscape) 18.dp else 24.dp),
         strong = true,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            // Pegangan tarik ke atas untuk membuka panel Sejarah & Bookmark
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenHistorySheet() }
-                    .padding(top = 5.dp, bottom = 1.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+            if (!hideHandle) {
+                // Pegangan tarik ke atas untuk membuka panel Sejarah & Bookmark
                 Box(
                     Modifier
-                        .width(34.dp)
-                        .height(3.5.dp)
-                        .clip(CircleShape)
-                        .background(t.palette.muted.copy(alpha = 0.45f)),
-                )
+                        .fillMaxWidth()
+                        .clickable { onOpenHistorySheet() }
+                        .padding(top = 5.dp, bottom = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(34.dp)
+                            .height(3.5.dp)
+                            .clip(CircleShape)
+                            .background(t.palette.muted.copy(alpha = 0.45f)),
+                    )
+                }
             }
 
             Row(
-                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 2.dp),
+                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = if (superCompactBar) 0.dp else 2.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1169,38 +1507,38 @@ private fun MtBottomBar(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Kembali",
                             tint = if (pane.canBack) t.palette.text else t.palette.muted.copy(0.35f),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(barIconSize),
                         )
                     }
                     IconButton(
                         onClick = { ops.up(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_up"),
                     ) {
-                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Naik folder", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Naik folder", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.refreshActivePane(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_refresh"),
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = onCreate,
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_create"),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Tambah", tint = t.accent, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = "Tambah", tint = t.accent, modifier = Modifier.size(accentIconSize))
                     }
                     IconButton(
                         onClick = { ops.syncPanes() },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sync"),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = "Tukar & sinkron panel", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                        Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = "Tukar & sinkron panel", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = onOpenHistorySheet,
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_places"),
                     ) {
-                        Icon(Icons.Rounded.Bookmarks, contentDescription = "Sejarah & bookmark", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Bookmarks, contentDescription = "Sejarah & bookmark", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.history(true) },
@@ -1211,7 +1549,7 @@ private fun MtBottomBar(
                             Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = "Maju",
                             tint = if (pane.canFwd) t.palette.text else t.palette.muted.copy(0.35f),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(barIconSize),
                         )
                     }
                 } else {
@@ -1219,31 +1557,31 @@ private fun MtBottomBar(
                         onClick = { ops.selectAll(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_all"),
                     ) {
-                        Icon(Icons.Rounded.SelectAll, contentDescription = "Pilih semua", tint = t.accent, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Rounded.SelectAll, contentDescription = "Pilih semua", tint = t.accent, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.invertSelection(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_invert"),
                     ) {
-                        Icon(Icons.Rounded.Flip, contentDescription = "Balik pilihan", tint = t.palette.text, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Rounded.Flip, contentDescription = "Balik pilihan", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.clearSelection(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_clear"),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Batal pilih", tint = Color(0xFFEF4444), modifier = Modifier.size(21.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Batal pilih", tint = Color(0xFFEF4444), modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.rangeSelect(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_range"),
                     ) {
-                        Icon(Icons.Rounded.LinearScale, contentDescription = "Pilih rentang", tint = t.palette.text, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Rounded.LinearScale, contentDescription = "Pilih rentang", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.openActionSheetForPane(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_actions"),
                     ) {
-                        Icon(Icons.Rounded.MoreHoriz, contentDescription = "Menu aksi batch", tint = t.accent, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.MoreHoriz, contentDescription = "Menu aksi batch", tint = t.accent, modifier = Modifier.size(accentIconSize))
                     }
                 }
             }
