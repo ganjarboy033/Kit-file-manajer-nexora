@@ -161,11 +161,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.CompositionLocalProvider
 import com.nexfm.ui.background.NexoraBackground
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.PrimaryButton
+import com.nexfm.ui.theme.CompactUiTokens
+import com.nexfm.ui.theme.LocalCompactUi
 import com.nexfm.ui.theme.NexoraTheme
 import com.nexfm.ui.theme.Nx
+import com.nexfm.ui.theme.NxCompact
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -276,6 +280,8 @@ class Main : ComponentActivity() {
                     }
                 }
 
+                val compactTokens = remember(ui.featureSettings) { CompactUiTokens.from(ui.featureSettings) }
+                CompositionLocalProvider(LocalCompactUi provides compactTokens) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     NexoraBackground()
 
@@ -285,7 +291,9 @@ class Main : ComponentActivity() {
                     val showFullScreenBtnInHeader = isLandscape || maxWidth >= 420.dp
                     val activePaneUi = ui.panes[ui.activePane]
                     val inSelection = activePaneUi.sel.isNotEmpty()
-                    val superCompactBars = ui.densityConfig.superCompactMode || ui.fullScreen
+                    val superCompactTopBar = ui.densityConfig.superCompactMode || ui.fullScreen || ui.featureSettings.compactTopBarTabs
+                    val superCompactBottomBar = ui.densityConfig.superCompactMode || ui.fullScreen || ui.featureSettings.compactBottomBatchTools
+                    val superCompactBars = superCompactTopBar
                     val barsVisibleByScroll = !barsHiddenByScroll || inSelection || !ui.densityConfig.autoHideBars
                     val showTopBar = barsVisibleByScroll
                     val showBottomBar = barsVisibleByScroll
@@ -381,6 +389,7 @@ class Main : ComponentActivity() {
                                             oppositeIdx = ops.oppositeIdx(pane.index),
                                             highlight = ui.highlightTarget,
                                             densityConfig = ui.densityConfig,
+                                            showDirInfo = ui.featureSettings.showDirInfo,
                                             compactLandscape = compactLandscape,
                                             superCompactBar = superCompactBars,
                                             fullScreen = ui.fullScreen,
@@ -413,7 +422,7 @@ class Main : ComponentActivity() {
                                     pane = activePaneUi,
                                     ops = ops,
                                     compactLandscape = compactLandscape,
-                                    superCompactBar = superCompactBars,
+                                    superCompactBar = superCompactBottomBar,
                                     onCreate = { showCreateChoice = true },
                                     onOpenHistorySheet = { showHistorySheet = true },
                                 )
@@ -423,10 +432,18 @@ class Main : ComponentActivity() {
                                 store = store,
                                 bottomPad = PaddingValues(bottom = 16.dp),
                                 densityConfig = ui.densityConfig,
+                                featureSettings = ui.featureSettings,
                                 onSetCompactPreset = { ops.setCompactPreset(it) },
                                 onSetRowTextSp = { ops.setRowTextSp(it) },
                                 onSetRowPaddingDp = { ops.setRowPaddingDp(it) },
                                 onSetShowFolderCounts = { ops.setShowFolderCounts(it) },
+                                onSetCompactUiMaster = { ops.setCompactUiMaster(it) },
+                                onSetCompactDrawer = { ops.setCompactDrawer(it) },
+                                onSetCompactMenusPopups = { ops.setCompactMenusPopups(it) },
+                                onSetCompactDialogsSheets = { ops.setCompactDialogsSheets(it) },
+                                onSetCompactTopBarTabs = { ops.setCompactTopBarTabs(it) },
+                                onSetCompactBottomBatchTools = { ops.setCompactBottomBatchTools(it) },
+                                onSetCompactSettingsList = { ops.setCompactSettingsList(it) },
                                 onBack = { showTheme = false },
                                 modifier = Modifier.weight(1f),
                             )
@@ -470,7 +487,7 @@ class Main : ComponentActivity() {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = if (showBottomBar) (if (superCompactBars || compactLandscape) 52.dp else 74.dp) else 12.dp),
+                            .padding(bottom = if (showBottomBar) (if (superCompactBottomBar || compactLandscape) 52.dp else 74.dp) else 12.dp),
                     )
 
                     LocalStorageDrawer(
@@ -514,6 +531,7 @@ class Main : ComponentActivity() {
                         BusyOverlay(state = state, onCancel = { ops.cancelBusy() })
                     }
                 }
+                }
             }
         }
     }
@@ -539,6 +557,8 @@ private fun MainTopBar(
     val scope = rememberCoroutineScope()
     val active = ui.panes[ui.activePane]
     val pathText = when {
+        active.isSearchTab -> "Hasil pencarian: \"${active.searchQuery}\" (${active.items.size})"
+        active.isExpandedSearch -> "Hasil: \"${active.searchQuery}\" · ${active.dir.path}"
         active.kind == PaneKind.TRASH -> if (active.canBack) active.dir.path else "Tempat Sampah (${active.items.size} item)"
         active.zip != null -> "${active.zip.name}/${active.prefix}"
         else -> active.dir.path
@@ -546,20 +566,21 @@ private fun MainTopBar(
     var dragAccum by remember { mutableFloatStateOf(0f) }
     var dragStartPage by remember { mutableIntStateOf(0) }
     val latestUi by rememberUpdatedState(ui)
+    val topTok = NxCompact.tokens.topBar
     val inlineHeader = compactLandscape || superCompactBar
     val iconSize = when {
         superCompactBar && compactLandscape -> 15.dp
-        superCompactBar -> 16.dp
+        superCompactBar -> topTok.iconSize.coerceAtMost(16.dp)
         compactLandscape -> 18.dp
-        else -> 20.dp
+        else -> topTok.iconSize
     }
 
     GlassSurface(
         Modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (superCompactBar) 2.dp else if (compactLandscape) 4.dp else 8.dp,
-                vertical = if (superCompactBar || compactLandscape) 0.dp else 2.dp,
+                horizontal = if (superCompactBar) 2.dp else if (compactLandscape) 4.dp else topTok.barPadH,
+                vertical = if (superCompactBar || compactLandscape) 0.dp else topTok.barPadV,
             )
             .draggable(
                 orientation = Orientation.Horizontal,
@@ -734,16 +755,17 @@ private fun MainTopBar(
 @Composable
 private fun PermissionBanner(onGrant: () -> Unit) {
     val t = Nx.tokens
-    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+    val d = NxCompact.tokens.dialog
+    GlassSurface(Modifier.fillMaxWidth().padding(horizontal = if (d.compact) 6.dp else 10.dp, vertical = if (d.compact) 2.dp else 4.dp), shape = RoundedCornerShape(d.cardCorner)) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = d.cardPadH, vertical = d.cardPadV),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(d.spacing),
         ) {
             Text(
                 "Izin akses semua berkas diperlukan untuk mengelola penyimpanan perangkat.",
                 color = t.palette.text,
-                fontSize = 12.sp,
+                fontSize = d.bodySp,
                 modifier = Modifier.weight(1f),
             )
             PrimaryButton("Izinkan", onClick = onGrant, modifier = Modifier.weight(0.55f))
@@ -758,6 +780,7 @@ private fun PaneCard(
     oppositeIdx: Int,
     highlight: HighlightTarget?,
     densityConfig: UiDensityConfig,
+    showDirInfo: Boolean,
     compactLandscape: Boolean,
     superCompactBar: Boolean,
     fullScreen: Boolean,
@@ -876,65 +899,86 @@ private fun PaneCard(
         strong = active,
     ) {
         Column(Modifier.fillMaxSize()) {
-            // Header tetap (strip ultra-ramping di mode super compact / full screen; tanpa tombol naik duplikat karena sudah ada di bar bawah)
+            // Header tetap (strip ultra-ramping di mode super compact / full screen / compactBars)
+            val dirTitleText = when {
+                pane.isSearchTab -> "Hasil: \"${pane.searchQuery}\""
+                pane.isExpandedSearch -> "Hasil Cari (${pane.dir.name.ifEmpty { "/" }})"
+                pane.kind == PaneKind.TRASH -> if (pane.canBack) pane.dir.name else "Tempat Sampah"
+                pane.zip != null -> pane.zip.name
+                else -> pane.dir.name.ifEmpty { "/" }
+            }
+            val dirInfoLine = when {
+                pane.sel.isNotEmpty() -> "Terpilih: ${pane.sel.size}"
+                pane.isSearchTab || pane.isExpandedSearch -> "Folder: ${pane.folders}  File: ${pane.files}  Hasil: ${pane.items.size}"
+                pane.kind == PaneKind.TRASH -> "Item: ${pane.items.size}  Penyimpanan: ${pane.usedExactText}/${pane.totalExactText}"
+                else -> "Folder: ${pane.folders}  File: ${pane.files}  Penyimpanan: ${pane.usedExactText}/${pane.totalExactText}"
+            }
             if (superCompactBar) {
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .background(if (active) t.accent.copy(alpha = 0.16f) else t.palette.variant.copy(alpha = 0.25f))
                         .clickable { ops.selectPane(pane.index) }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (active) t.accent else t.palette.variant)
-                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (!toRight) {
-                                Icon(Icons.Rounded.West, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(8.dp))
-                            }
-                            Text(
-                                sideLabel,
-                                color = if (active) t.onAccent else t.palette.muted,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 7.sp,
-                                lineHeight = 9.sp,
-                            )
-                            if (toRight) {
-                                Icon(Icons.Rounded.East, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(8.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (active) t.accent else t.palette.variant)
+                                .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (!toRight) {
+                                    Icon(Icons.Rounded.West, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(8.dp))
+                                }
+                                Text(
+                                    sideLabel,
+                                    color = if (active) t.onAccent else t.palette.muted,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 7.sp,
+                                    lineHeight = 9.sp,
+                                )
+                                if (toRight) {
+                                    Icon(Icons.Rounded.East, null, tint = if (active) t.onAccent else t.palette.muted, modifier = Modifier.size(8.dp))
+                                }
                             }
                         }
+                        Text(
+                            text = dirTitleText,
+                            color = t.palette.text,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (pane.sel.isNotEmpty()) {
+                            Text(
+                                text = "Terpilih: ${pane.sel.size}",
+                                color = t.accent,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                    Text(
-                        text = when {
-                            pane.kind == PaneKind.TRASH -> if (pane.canBack) pane.dir.name else "Tempat Sampah"
-                            pane.zip != null -> pane.zip.name
-                            else -> pane.dir.name.ifEmpty { "/" }
-                        },
-                        color = t.palette.text,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp,
-                        lineHeight = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = when {
-                            pane.sel.isNotEmpty() -> "Terpilih: ${pane.sel.size}"
-                            pane.kind == PaneKind.TRASH -> "${pane.items.size} item"
-                            else -> "${pane.folders}D·${pane.files}F"
-                        },
-                        color = if (pane.sel.isNotEmpty()) t.accent else t.palette.muted,
-                        fontWeight = if (pane.sel.isNotEmpty()) FontWeight.Bold else FontWeight.Normal,
-                        fontSize = 8.sp,
-                        lineHeight = 10.sp,
-                        maxLines = 1,
-                    )
+                    if (showDirInfo && pane.sel.isEmpty()) {
+                        Text(
+                            text = dirInfoLine,
+                            color = t.palette.muted,
+                            fontSize = 7.8.sp,
+                            lineHeight = 9.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             } else {
                 val headerVPad = if (compactLandscape) 1.dp else 4.dp
@@ -970,11 +1014,7 @@ private fun PaneCard(
                                 }
                             }
                             Text(
-                                text = when {
-                                    pane.kind == PaneKind.TRASH -> if (pane.canBack) pane.dir.name else "Tempat Sampah"
-                                    pane.zip != null -> pane.zip.name
-                                    else -> pane.dir.name.ifEmpty { "/" }
-                                },
+                                text = dirTitleText,
                                 color = t.palette.text,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = if (compactLandscape) 10.sp else 11.sp,
@@ -982,25 +1022,22 @@ private fun PaneCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            text = when {
-                                pane.sel.isNotEmpty() -> "Terpilih: ${pane.sel.size}"
-                                pane.kind == PaneKind.TRASH -> "${pane.items.size} item · ${pane.freeText} bebas"
-                                compactLandscape -> "${pane.folders}D • ${pane.files}F • ${pane.usedText}/${pane.totalText}"
-                                else -> "${pane.folders} Folder • ${pane.files} File • ${pane.usedText}/${pane.totalText}"
-                            },
-                            color = if (pane.sel.isNotEmpty()) t.accent else t.palette.muted,
-                            fontWeight = if (pane.sel.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = if (compactLandscape) 8.sp else 9.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (showDirInfo || pane.sel.isNotEmpty()) {
+                            Text(
+                                text = dirInfoLine,
+                                color = if (pane.sel.isNotEmpty()) t.accent else t.palette.muted,
+                                fontWeight = if (pane.sel.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = if (compactLandscape) 8.sp else 9.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    if (pane.kind == PaneKind.TRASH && !pane.canBack && pane.closable) {
+                    if ((pane.isSearchTab || (pane.kind == PaneKind.TRASH && !pane.canBack)) && pane.closable) {
                         IconButton(onClick = { ops.closeTab(pane.index) }) {
                             Icon(
                                 Icons.Rounded.Close,
-                                contentDescription = "Tutup Tempat Sampah",
+                                contentDescription = if (pane.isSearchTab) "Tutup Tab Pencarian" else "Tutup Tempat Sampah",
                                 tint = if (active) t.accent else t.palette.muted,
                                 modifier = Modifier.size(if (compactLandscape) 14.dp else 16.dp),
                             )
@@ -1009,7 +1046,7 @@ private fun PaneCard(
                         IconButton(onClick = { ops.up(pane.index) }) {
                             Icon(
                                 Icons.Rounded.ArrowUpward,
-                                contentDescription = "Naik folder di panel $sideLabel",
+                                contentDescription = if (pane.isExpandedSearch) "Kembali ke folder asli" else "Naik folder di panel $sideLabel",
                                 tint = if (active) t.accent else t.palette.muted,
                                 modifier = Modifier.size(if (compactLandscape) 14.dp else 16.dp),
                             )
@@ -1415,16 +1452,17 @@ private fun MtBottomBar(
     val t = Nx.tokens
     val inSelection = pane.sel.isNotEmpty()
     val isSwipingBottomRef = remember { AtomicBoolean(false) }
-    val hideHandle = compactLandscape || superCompactBar
-    val barIconSize = if (superCompactBar) 16.dp else if (compactLandscape) 18.dp else 20.dp
-    val accentIconSize = if (superCompactBar) 17.dp else if (compactLandscape) 20.dp else 22.dp
+    val b = NxCompact.tokens.bottomBar
+    val hideHandle = compactLandscape || superCompactBar || b.hideHandle
+    val barIconSize = if (superCompactBar) 16.dp else if (compactLandscape) 18.dp else b.iconSize
+    val accentIconSize = if (superCompactBar) 17.dp else if (compactLandscape) 20.dp else b.accentIconSize
 
     GlassSurface(
         Modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (superCompactBar) 2.dp else if (compactLandscape) 4.dp else 6.dp,
-                vertical = if (superCompactBar) 0.dp else if (compactLandscape) 1.dp else 4.dp,
+                horizontal = if (superCompactBar) 2.dp else if (compactLandscape) 4.dp else b.barPadH,
+                vertical = if (superCompactBar) 0.dp else if (compactLandscape) 1.dp else b.barPadV,
             )
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -1721,42 +1759,44 @@ private fun CreateDialog(
     onNewTrashTab: () -> Unit,
 ) {
     val t = Nx.tokens
+    val d = NxCompact.tokens.dialog
+    val m = NxCompact.tokens.menu
     var isFolder by remember { mutableStateOf<Boolean?>(null) }
     var name by remember { mutableStateOf("") }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        GlassSurface(Modifier.fillMaxWidth(), strong = true) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(d.corner), strong = true) {
+            Column(Modifier.padding(d.pad), verticalArrangement = Arrangement.spacedBy(d.spacing)) {
                 if (isFolder == null) {
-                    Text("Buat & Tab Baru", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text("Buat & Tab Baru", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = d.titleSp)
                     if (canCreateFiles) {
-                        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), onClick = { isFolder = true }) {
-                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Folder, null, tint = t.accent)
-                                Text("Folder baru", color = t.palette.text, fontWeight = FontWeight.SemiBold)
+                        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(m.rowCorner), onClick = { isFolder = true }) {
+                            Row(Modifier.padding(horizontal = m.rowPadH, vertical = m.rowPadV), horizontalArrangement = Arrangement.spacedBy(m.rowSpacing), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Folder, null, tint = t.accent, modifier = Modifier.size(m.iconSize))
+                                Text("Folder baru", color = t.palette.text, fontSize = m.textSp, fontWeight = FontWeight.SemiBold)
                             }
                         }
-                        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), onClick = { isFolder = false }) {
-                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.AutoMirrored.Rounded.InsertDriveFile, null, tint = t.accent)
-                                Text("File baru", color = t.palette.text, fontWeight = FontWeight.SemiBold)
+                        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(m.rowCorner), onClick = { isFolder = false }) {
+                            Row(Modifier.padding(horizontal = m.rowPadH, vertical = m.rowPadV), horizontalArrangement = Arrangement.spacedBy(m.rowSpacing), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.AutoMirrored.Rounded.InsertDriveFile, null, tint = t.accent, modifier = Modifier.size(m.iconSize))
+                                Text("File baru", color = t.palette.text, fontSize = m.textSp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
-                    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), onClick = onNewFolderTab) {
-                        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Tab, null, tint = t.accent)
-                            Text("Tab Baru", color = t.palette.text, fontWeight = FontWeight.SemiBold)
+                    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(m.rowCorner), onClick = onNewFolderTab) {
+                        Row(Modifier.padding(horizontal = m.rowPadH, vertical = m.rowPadV), horizontalArrangement = Arrangement.spacedBy(m.rowSpacing), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Tab, null, tint = t.accent, modifier = Modifier.size(m.iconSize))
+                            Text("Tab Baru", color = t.palette.text, fontSize = m.textSp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), onClick = onNewTrashTab) {
-                        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.DeleteOutline, null, tint = t.accent)
-                            Text("Tab Tempat Sampah", color = t.palette.text, fontWeight = FontWeight.SemiBold)
+                    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(m.rowCorner), onClick = onNewTrashTab) {
+                        Row(Modifier.padding(horizontal = m.rowPadH, vertical = m.rowPadV), horizontalArrangement = Arrangement.spacedBy(m.rowSpacing), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.DeleteOutline, null, tint = t.accent, modifier = Modifier.size(m.iconSize))
+                            Text("Tab Tempat Sampah", color = t.palette.text, fontSize = m.textSp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 } else {
-                    Text(if (isFolder == true) "Nama Folder" else "Nama File", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text(if (isFolder == true) "Nama Folder" else "Nama File", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = d.titleSp)
                     androidx.compose.material3.OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -1764,9 +1804,9 @@ private fun CreateDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Batal", color = t.palette.muted) }
+                        androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Batal", color = t.palette.muted, fontSize = d.bodySp) }
                         androidx.compose.material3.TextButton(onClick = { onCreate(isFolder == true, name.trim()) }) {
-                            Text("Buat", color = t.accent, fontWeight = FontWeight.Bold)
+                            Text("Buat", color = t.accent, fontWeight = FontWeight.Bold, fontSize = d.bodySp)
                         }
                     }
                 }

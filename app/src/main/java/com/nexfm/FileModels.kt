@@ -22,7 +22,7 @@ data class FileItem(
         }
 }
 
-enum class PaneKind { FOLDER, TRASH }
+enum class PaneKind { FOLDER, TRASH, SEARCH }
 
 data class ZipNode(
     val name: String,
@@ -57,10 +57,17 @@ data class PaneUi(
     val usedText: String,
     val freeText: String,
     val totalText: String,
+    val usedExactText: String = usedText,
+    val totalExactText: String = totalText,
     val canBack: Boolean,
     val canFwd: Boolean,
     val loading: Boolean = false,
     val homePath: String = "",
+    val isSearchTab: Boolean = false,
+    val searchResults: List<FileItem> = emptyList(),
+    val searchQuery: String = "",
+    val searchRoot: File? = null,
+    val isExpandedSearch: Boolean = false,
 )
 
 enum class SearchScope(val label: String) {
@@ -98,6 +105,20 @@ data class UiDensityConfig(
     val rowTextSp: Float = 12.5f,
     val rowPaddingDp: Int = 7,
     val showFolderCounts: Boolean = false,
+)
+
+data class FeatureSettings(
+    val showDirInfo: Boolean = true,
+    val saveSearchHistory: Boolean = true,
+    val wildcardSearch: Boolean = true,
+    val debugLoggingEnabled: Boolean = true,
+    val compactUiMaster: Boolean = false,
+    val compactDrawer: Boolean = false,
+    val compactMenusPopups: Boolean = false,
+    val compactDialogsSheets: Boolean = false,
+    val compactTopBarTabs: Boolean = false,
+    val compactBottomBatchTools: Boolean = false,
+    val compactSettingsList: Boolean = false,
 )
 
 data class BusyState(
@@ -157,6 +178,8 @@ sealed interface ActiveModal {
     data object MainMenu : ActiveModal
     data object ToolsMenu : ActiveModal
     data object FontSettings : ActiveModal
+    data object FeatureSettingsModal : ActiveModal
+    data class ErrorDialog(val title: String, val message: String) : ActiveModal
     data class RecentDialog(val paths: List<String>) : ActiveModal
     data class SearchPrompt(
         val dir: File,
@@ -211,6 +234,8 @@ data class OpsUi(
     val lastSearch: ActiveModal.SearchResults? = null,
     val highlightTarget: HighlightTarget? = null,
     val densityConfig: UiDensityConfig = UiDensityConfig(),
+    val featureSettings: FeatureSettings = FeatureSettings(),
+    val searchHistory: List<String> = emptyList(),
     val fullScreen: Boolean = false,
     val mrPatternHistory: List<String> = emptyList(),
     val mrFindHistory: List<String> = emptyList(),

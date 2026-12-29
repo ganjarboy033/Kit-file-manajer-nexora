@@ -1,0 +1,17 @@
+<!-- Tempel di dalam <application> -->
+<activity
+    android:name=".debug.DebugActivity"
+    android:process=":debug"
+    android:taskAffinity="com.filelite.debug"
+    android:exported="false"
+    android:theme="@android:style/Theme.DeviceDefault" />
+
+<receiver
+    android:name=".debug.TestReceiver"
+    android:exported="false" />
+
+<provider
+    android:name=".debug.LogProvider"
+    android:authorities="com.filelite.debuglog"
+    android:exported="false"
+    android:grantUriPermissions="true" />

@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.theme.Nx
+import com.nexfm.ui.theme.NxCompact
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -94,6 +95,8 @@ fun DraggableHistoryBookmarkSheet(
     onDismiss: () -> Unit,
 ) {
     val t = Nx.tokens
+    val dt = NxCompact.tokens.dialog
+    val mt = NxCompact.tokens.menu
     val density = LocalDensity.current
     var activeTabId by remember { mutableStateOf(TAB_HISTORY) }
     var showMenu by remember { mutableStateOf(false) }
@@ -163,22 +166,22 @@ fun DraggableHistoryBookmarkSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(horizontal = dt.sheetMarginH, vertical = dt.sheetMarginV)
                     .height(effectiveHeight),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(dt.corner),
                 strong = true,
             ) {
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(start = dt.sheetPadH, end = dt.sheetPadH, top = dt.sheetPadTop, bottom = dt.sheetPadBottom),
+                    verticalArrangement = Arrangement.spacedBy(dt.spacing),
                 ) {
                     // Drag handle: geser vertikal ke atas/bawah untuk mengubah tinggi panel secara langsung
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(18.dp)
+                            .height(if (dt.compact) 14.dp else 18.dp)
                             .draggable(
                                 orientation = Orientation.Vertical,
                                 state = rememberDraggableState { deltaPx ->
@@ -193,8 +196,8 @@ fun DraggableHistoryBookmarkSheet(
                     ) {
                         Box(
                             Modifier
-                                .width(42.dp)
-                                .height(4.dp)
+                                .width(dt.sheetHandleW)
+                                .height(dt.sheetHandleH)
                                 .clip(CircleShape)
                                 .background(t.palette.muted.copy(alpha = 0.5f)),
                         )
@@ -202,7 +205,7 @@ fun DraggableHistoryBookmarkSheet(
 
                     // Header stabil: Tab strip horizontal (Sejarah, Bookmark, grup kustom) + Cari + Menu (⋮) + Tutup
                     Row(
-                        Modifier.fillMaxWidth().height(48.dp),
+                        Modifier.fillMaxWidth().height(dt.sheetHeaderHeight),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -280,17 +283,20 @@ fun DraggableHistoryBookmarkSheet(
                                         Text(
                                             if (activeGroup != null) "Bookmark ke \"${activeGroup.name}\""
                                             else "Bookmark folder aktif",
+                                            fontSize = mt.dropdownTextSp,
                                         )
                                     },
-                                    leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null) },
+                                    leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null, modifier = Modifier.size(mt.dropdownIconSize)) },
+                                    contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                     onClick = {
                                         showMenu = false
                                         ops.bookmarkHere(activeGroup?.id)
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Tambahkan grup") },
-                                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null) },
+                                    text = { Text("Tambahkan grup", fontSize = mt.dropdownTextSp) },
+                                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, modifier = Modifier.size(mt.dropdownIconSize)) },
+                                    contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                     onClick = {
                                         showMenu = false
                                         showAddGroupDialog = true
@@ -298,8 +304,9 @@ fun DraggableHistoryBookmarkSheet(
                                     modifier = Modifier.testTag("history_sheet_add_group"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Sesuaikan ketinggian") },
-                                    leadingIcon = { Icon(Icons.Rounded.Height, null) },
+                                    text = { Text("Sesuaikan ketinggian", fontSize = mt.dropdownTextSp) },
+                                    leadingIcon = { Icon(Icons.Rounded.Height, null, modifier = Modifier.size(mt.dropdownIconSize)) },
+                                    contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                     onClick = {
                                         showMenu = false
                                         showHeightSlider = !showHeightSlider
@@ -308,8 +315,9 @@ fun DraggableHistoryBookmarkSheet(
                                 )
                                 if (activeTabId == TAB_HISTORY) {
                                     DropdownMenuItem(
-                                        text = { Text("Bersihkan sejarah") },
-                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
+                                        text = { Text("Bersihkan sejarah", fontSize = mt.dropdownTextSp) },
+                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(mt.dropdownIconSize)) },
+                                        contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                         onClick = {
                                             showMenu = false
                                             ops.clearHistory()
@@ -318,8 +326,9 @@ fun DraggableHistoryBookmarkSheet(
                                 }
                                 if (activeGroup != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Hapus grup \"${activeGroup.name}\"", color = Color(0xFFEF4444)) },
-                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFEF4444)) },
+                                        text = { Text("Hapus grup \"${activeGroup.name}\"", color = Color(0xFFEF4444), fontSize = mt.dropdownTextSp) },
+                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFEF4444), modifier = Modifier.size(mt.dropdownIconSize)) },
+                                        contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                         onClick = {
                                             showMenu = false
                                             ops.deleteBookmarkGroup(activeGroup.id)
@@ -331,7 +340,7 @@ fun DraggableHistoryBookmarkSheet(
                         }
 
                         IconButton(onClick = onDismiss, modifier = Modifier.testTag("history_sheet_close")) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Tutup panel sejarah", tint = t.palette.text, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Tutup panel sejarah", tint = t.palette.text, modifier = Modifier.size(if (dt.compact) 18.dp else 22.dp))
                         }
                     }
 
@@ -466,7 +475,7 @@ fun DraggableHistoryBookmarkSheet(
                         } else {
                             LazyColumn(
                                 Modifier.weight(1f).fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(dt.listSpacing),
                             ) {
                                 items(filteredHistory) { entry ->
                                     val ic = when (entry.kind) {
@@ -476,21 +485,21 @@ fun DraggableHistoryBookmarkSheet(
                                     }
                                     GlassSurface(
                                         Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(dt.cardCorner),
                                         onClick = {
                                             onDismiss()
                                             ops.openHistoryEntry(entry)
                                         },
                                     ) {
                                         Row(
-                                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            Modifier.padding(horizontal = dt.cardPadH, vertical = dt.cardPadV),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(if (dt.compact) 7.dp else 10.dp),
                                         ) {
-                                            Icon(ic, contentDescription = null, tint = t.accent, modifier = Modifier.size(18.dp))
+                                            Icon(ic, contentDescription = null, tint = t.accent, modifier = Modifier.size(if (dt.compact) 15.dp else 18.dp))
                                             Column(Modifier.weight(1f)) {
-                                                Text(entry.title, color = t.palette.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(entry.path, color = t.palette.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(entry.title, color = t.palette.text, fontWeight = FontWeight.SemiBold, fontSize = dt.bodySp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(entry.path, color = t.palette.muted, fontSize = dt.subtitleSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                     }
@@ -522,14 +531,14 @@ fun DraggableHistoryBookmarkSheet(
                         } else {
                             LazyColumn(
                                 Modifier.weight(1f).fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(dt.listSpacing),
                             ) {
                                 items(filteredPaths, key = { "${activeTabId}::$it" }) { path ->
                                     val name = File(path).name.ifEmpty { path }
                                     var rowMenu by remember { mutableStateOf(false) }
                                     GlassSurface(
                                         Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(dt.cardCorner),
                                         onClick = {
                                             onDismiss()
                                             val target = File(path)
@@ -538,29 +547,30 @@ fun DraggableHistoryBookmarkSheet(
                                         },
                                     ) {
                                         Row(
-                                            Modifier.padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                                            Modifier.padding(start = dt.cardPadH, end = 2.dp, top = if (dt.compact) 2.dp else 4.dp, bottom = if (dt.compact) 2.dp else 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Icon(
                                                 if (activeGroup != null) Icons.Rounded.Label else Icons.Rounded.Bookmarks,
                                                 contentDescription = null,
                                                 tint = t.accent,
-                                                modifier = Modifier.size(18.dp),
+                                                modifier = Modifier.size(if (dt.compact) 15.dp else 18.dp),
                                             )
-                                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                                Text(name, color = t.palette.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(path, color = t.palette.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Column(Modifier.weight(1f).padding(horizontal = if (dt.compact) 7.dp else 10.dp)) {
+                                                Text(name, color = t.palette.text, fontWeight = FontWeight.SemiBold, fontSize = dt.bodySp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(path, color = t.palette.muted, fontSize = dt.subtitleSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             if (ui.bookmarkGroups.isNotEmpty()) {
                                                 Box {
                                                     IconButton(onClick = { rowMenu = true }) {
-                                                        Icon(Icons.Rounded.MoreVert, contentDescription = "Opsi bookmark", tint = t.palette.muted, modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Rounded.MoreVert, contentDescription = "Opsi bookmark", tint = t.palette.muted, modifier = Modifier.size(mt.dropdownIconSize))
                                                     }
                                                     DropdownMenu(expanded = rowMenu, onDismissRequest = { rowMenu = false }) {
                                                         if (activeGroup != null) {
                                                             DropdownMenuItem(
-                                                                text = { Text("Salin ke Bookmark") },
-                                                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
+                                                                text = { Text("Salin ke Bookmark", fontSize = mt.dropdownTextSp) },
+                                                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, modifier = Modifier.size(mt.dropdownIconSize)) },
+                                                                contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                                                 onClick = {
                                                                     rowMenu = false
                                                                     ops.copyBookmarkToGroup(path, null)
@@ -569,8 +579,9 @@ fun DraggableHistoryBookmarkSheet(
                                                         }
                                                         ui.bookmarkGroups.filter { it.id != activeGroup?.id }.forEach { targetGrp ->
                                                             DropdownMenuItem(
-                                                                text = { Text("Salin ke \"${targetGrp.name}\"") },
-                                                                leadingIcon = { Icon(Icons.Rounded.Label, null) },
+                                                                text = { Text("Salin ke \"${targetGrp.name}\"", fontSize = mt.dropdownTextSp) },
+                                                                leadingIcon = { Icon(Icons.Rounded.Label, null, modifier = Modifier.size(mt.dropdownIconSize)) },
+                                                                contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                                                 onClick = {
                                                                     rowMenu = false
                                                                     ops.copyBookmarkToGroup(path, targetGrp.id)
@@ -578,8 +589,9 @@ fun DraggableHistoryBookmarkSheet(
                                                             )
                                                         }
                                                         DropdownMenuItem(
-                                                            text = { Text("Hapus", color = Color(0xFFEF4444)) },
-                                                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFEF4444)) },
+                                                            text = { Text("Hapus", color = Color(0xFFEF4444), fontSize = mt.dropdownTextSp) },
+                                                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFEF4444), modifier = Modifier.size(mt.dropdownIconSize)) },
+                                                            contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                                             onClick = {
                                                                 rowMenu = false
                                                                 if (activeGroup != null) ops.removeBookmarkFromGroup(activeGroup.id, path)
@@ -595,7 +607,7 @@ fun DraggableHistoryBookmarkSheet(
                                                         else ops.removeBookmark(path)
                                                     },
                                                 ) {
-                                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus bookmark", tint = t.palette.muted, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus bookmark", tint = t.palette.muted, modifier = Modifier.size(mt.dropdownIconSize))
                                                 }
                                             }
                                         }
@@ -612,20 +624,20 @@ fun DraggableHistoryBookmarkSheet(
     if (showAddGroupDialog) {
         var groupName by remember { mutableStateOf("") }
         Dialog(onDismissRequest = { showAddGroupDialog = false }) {
-            GlassSurface(Modifier.fillMaxWidth(), strong = true) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Tambahkan Grup Bookmark", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(dt.corner), strong = true) {
+                Column(Modifier.padding(dt.pad), verticalArrangement = Arrangement.spacedBy(dt.spacing)) {
+                    Text("Tambahkan Grup Bookmark", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = dt.titleSp)
                     OutlinedTextField(
                         value = groupName,
                         onValueChange = { groupName = it },
                         singleLine = true,
-                        label = { Text("Nama grup") },
-                        placeholder = { Text("Contoh: g, Proyek, Media") },
+                        label = { Text("Nama grup", fontSize = dt.bodySp) },
+                        placeholder = { Text("Contoh: g, Proyek, Media", fontSize = dt.bodySp) },
                         modifier = Modifier.fillMaxWidth().testTag("bookmark_group_name_input"),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { showAddGroupDialog = false }) {
-                            Text("Batal", color = t.palette.muted)
+                            Text("Batal", color = t.palette.muted, fontSize = dt.bodySp)
                         }
                         TextButton(
                             onClick = {
@@ -637,7 +649,7 @@ fun DraggableHistoryBookmarkSheet(
                             },
                             modifier = Modifier.testTag("bookmark_group_create_btn"),
                         ) {
-                            Text("Buat", color = t.accent, fontWeight = FontWeight.Bold)
+                            Text("Buat", color = t.accent, fontWeight = FontWeight.Bold, fontSize = dt.bodySp)
                         }
                     }
                 }
@@ -654,22 +666,23 @@ private fun SheetTabPill(
     onClick: () -> Unit,
 ) {
     val t = Nx.tokens
+    val dt = NxCompact.tokens.dialog
     Row(
         Modifier
-            .height(34.dp)
+            .height(dt.sheetTabHeight)
             .clip(CircleShape)
             .background(if (selected) t.accent else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = dt.sheetTabPadH),
+        horizontalArrangement = Arrangement.spacedBy(if (dt.compact) 3.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) t.onAccent else t.palette.text, modifier = Modifier.size(15.dp))
+        Icon(icon, contentDescription = null, tint = if (selected) t.onAccent else t.palette.text, modifier = Modifier.size(dt.sheetTabIcon))
         Text(
             label,
             color = if (selected) t.onAccent else t.palette.text,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.5.sp,
+            fontSize = dt.sheetTabSp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SavedSearch
 import androidx.compose.material.icons.rounded.SdCard
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -67,7 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.loaders.NxLoader
+import com.nexfm.ui.theme.DrawerTokens
 import com.nexfm.ui.theme.Nx
+import com.nexfm.ui.theme.NxCompact
 import kotlin.math.roundToInt
 
 @Composable
@@ -91,6 +95,8 @@ fun LocalStorageDrawer(
     val defaultRoot = Environment.getExternalStorageDirectory().path
     val isTrashActive = activePane?.kind == PaneKind.TRASH
     val hasCustomHome = activePane != null && !isTrashActive && activePane.homePath.isNotEmpty() && activePane.homePath != defaultRoot
+    val d = NxCompact.tokens.drawer
+    val compact = d.compact
 
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
@@ -114,43 +120,46 @@ fun LocalStorageDrawer(
         ) {
             GlassSurface(
                 modifier = Modifier
-                    .width(304.dp)
+                    .width(d.width)
                     .fillMaxHeight()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(vertical = 8.dp, horizontal = 8.dp),
-                shape = RoundedCornerShape(24.dp),
+                    .padding(vertical = d.outerPadV, horizontal = d.outerPadH),
+                shape = RoundedCornerShape(d.corner),
                 strong = true,
             ) {
-                Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    Modifier.fillMaxSize().padding(d.innerPad),
+                    verticalArrangement = Arrangement.spacedBy(d.sectionSpacing),
+                ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
-                            Text("Lokal & Alat", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                            Text("$activeLabel aktif", color = t.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Column(Modifier.weight(1f)) {
+                            Text("Lokal & Alat", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = d.headerTitleSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$activeLabel aktif", color = t.accent, fontSize = d.headerSubSp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Row {
                             IconButton(onClick = { ops.refreshVolumes() }) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "Segarkan volume", tint = t.palette.text, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Segarkan volume", tint = t.palette.text, modifier = Modifier.size(d.iconSize))
                             }
                             IconButton(onClick = onDismiss) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Tutup drawer", tint = t.palette.text, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Close, contentDescription = "Tutup drawer", tint = t.palette.text, modifier = Modifier.size(d.iconSize))
                             }
                         }
                     }
 
                     LazyColumn(
                         Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(d.listSpacing),
                     ) {
                         ui.lastSearch?.let { last ->
                             item {
                                 GlassSurface(
                                     Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(d.cardCorner),
                                     strong = true,
                                     onClick = {
                                         onDismiss()
@@ -158,27 +167,29 @@ fun LocalStorageDrawer(
                                     },
                                 ) {
                                     Row(
-                                        Modifier.padding(12.dp),
+                                        Modifier.padding(d.cardPad),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(d.itemSpacing),
                                     ) {
-                                        Icon(Icons.Rounded.SavedSearch, null, tint = t.accent, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Rounded.SavedSearch, null, tint = t.accent, modifier = Modifier.size(d.volumeIconSize))
                                         Column(Modifier.weight(1f)) {
                                             Text(
                                                 "Hasil Pencarian (${last.hits.size})",
                                                 color = t.palette.text,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp,
+                                                fontSize = d.itemTitleSp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 if (last.scanning) "Memindai \"${last.query}\"…" else "Query: \"${last.query}\"",
                                                 color = t.accent,
-                                                fontSize = 11.sp,
+                                                fontSize = d.itemSubSp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        if (last.scanning) NxLoader(size = 18.dp)
+                                        if (last.scanning) NxLoader(size = if (compact) 14.dp else 18.dp)
                                     }
                                 }
                             }
@@ -188,9 +199,9 @@ fun LocalStorageDrawer(
                             Text(
                                 "PENYIMPANAN LOKAL",
                                 color = t.palette.muted,
-                                fontSize = 11.sp,
+                                fontSize = d.sectionLabelSp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                                modifier = Modifier.padding(top = if (compact) 2.dp else 4.dp, start = 2.dp),
                             )
                         }
 
@@ -208,22 +219,22 @@ fun LocalStorageDrawer(
 
                             GlassSurface(
                                 Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(d.cardCorner),
                                 onClick = {
                                     onDismiss()
                                     ops.openVolume(vol)
                                 },
                             ) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(Modifier.padding(d.cardPad), verticalArrangement = Arrangement.spacedBy(d.cardSpacing)) {
                                     Row(
                                         Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(d.itemSpacing),
                                     ) {
-                                        Icon(icon, null, tint = t.accent, modifier = Modifier.size(20.dp))
+                                        Icon(icon, null, tint = t.accent, modifier = Modifier.size(d.volumeIconSize))
                                         Column(Modifier.weight(1f)) {
-                                            Text(vol.label, color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(vol.path, color = t.palette.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(vol.label, color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = d.itemTitleSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(vol.path, color = t.palette.muted, fontSize = d.itemSubSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         if ((vol.kind == VolumeKind.SDCARD || vol.kind == VolumeKind.USB) && !vol.safGranted) {
                                             Box(
@@ -234,9 +245,9 @@ fun LocalStorageDrawer(
                                                         onDismiss()
                                                         ops.requestSafAccess(vol.path)
                                                     }
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 4.dp),
                                             ) {
-                                                Text("Izin SAF", color = t.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                Text("Izin SAF", color = t.accent, fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -245,7 +256,7 @@ fun LocalStorageDrawer(
                                     Box(
                                         Modifier
                                             .fillMaxWidth()
-                                            .height(6.dp)
+                                            .height(d.barHeight)
                                             .clip(CircleShape)
                                             .background(t.palette.variant.copy(alpha = 0.55f)),
                                     ) {
@@ -259,8 +270,8 @@ fun LocalStorageDrawer(
                                     }
 
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Terpakai $usedStr / $totalStr", color = t.palette.muted, fontSize = 10.sp)
-                                        Text("Bebas $freeStr ($pct%)", color = t.palette.text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Terpakai $usedStr / $totalStr", color = t.palette.muted, fontSize = d.itemSubSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("Bebas $freeStr ($pct%)", color = t.palette.text, fontSize = d.itemSubSp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                     }
                                 }
                             }
@@ -270,22 +281,27 @@ fun LocalStorageDrawer(
                             Text(
                                 "ALAT & OPSI",
                                 color = t.palette.muted,
-                                fontSize = 11.sp,
+                                fontSize = d.sectionLabelSp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 6.dp, start = 2.dp),
+                                modifier = Modifier.padding(top = if (compact) 3.dp else 6.dp, start = 2.dp),
                             )
                         }
 
-                        item { DrawerActionRow(Icons.Rounded.DeleteOutline, "Tempat sampah") { onDismiss(); ops.openTrash() } }
-                        item { DrawerActionRow(Icons.Rounded.History, "File terbaru") { onDismiss(); ops.openRecent() } }
-                        item { DrawerActionRow(Icons.Rounded.PieChart, "Analisis ukuran folder") { onDismiss(); ops.analyzeSizes() } }
-                        item { DrawerActionRow(Icons.Rounded.CleaningServices, "Cari duplikat & sampah") { onDismiss(); ops.scanJunk() } }
-                        item { DrawerActionRow(Icons.Rounded.BookmarkAdd, "Bookmark folder aktif") { onDismiss(); ops.bookmarkHere() } }
+                        item { DrawerActionRow(Icons.Rounded.Tune, "Pengaturan NexFM", "Switch Info, Cari, Debug & Compact UI", d) { onDismiss(); ops.openFeatureSettings() } }
+                        if (ui.featureSettings.debugLoggingEnabled) {
+                            item { DrawerActionRow(Icons.Rounded.BugReport, "Debug Panel & Export Log ZIP", d = d) { onDismiss(); ops.openDebugPanel() } }
+                        }
+                        item { DrawerActionRow(Icons.Rounded.DeleteOutline, "Tempat sampah", d = d) { onDismiss(); ops.openTrash() } }
+                        item { DrawerActionRow(Icons.Rounded.History, "File terbaru", d = d) { onDismiss(); ops.openRecent() } }
+                        item { DrawerActionRow(Icons.Rounded.PieChart, "Analisis ukuran folder", d = d) { onDismiss(); ops.analyzeSizes() } }
+                        item { DrawerActionRow(Icons.Rounded.CleaningServices, "Cari duplikat & sampah", d = d) { onDismiss(); ops.scanJunk() } }
+                        item { DrawerActionRow(Icons.Rounded.BookmarkAdd, "Bookmark folder aktif", d = d) { onDismiss(); ops.bookmarkHere() } }
                         item {
                             DrawerActionRow(
                                 icon = Icons.Rounded.Home,
                                 label = "Ke homepage ($activeLabel)",
                                 subtitle = if (isTrashActive) "Terkunci di daftar utama Tempat Sampah" else activePane?.homePath,
+                                d = d,
                             ) {
                                 onDismiss()
                                 ops.goHome(ui.activePane)
@@ -297,6 +313,7 @@ fun LocalStorageDrawer(
                                     icon = Icons.Rounded.Lock,
                                     label = "Homepage ($activeLabel) terkunci",
                                     subtitle = "Tab Sampah tetap di direktori Tempat Sampah",
+                                    d = d,
                                 ) {
                                     onDismiss()
                                     ops.setHomeHere(ui.activePane)
@@ -308,6 +325,7 @@ fun LocalStorageDrawer(
                                     icon = Icons.Rounded.Home,
                                     label = "Setel sebagai homepage ($activeLabel)",
                                     subtitle = activePane?.dir?.path,
+                                    d = d,
                                 ) {
                                     onDismiss()
                                     ops.setHomeHere(ui.activePane)
@@ -319,6 +337,7 @@ fun LocalStorageDrawer(
                                         icon = Icons.Rounded.RestartAlt,
                                         label = "Reset homepage default ($activeLabel)",
                                         subtitle = defaultRoot,
+                                        d = d,
                                     ) {
                                         onDismiss()
                                         ops.resetHomeToDefault(ui.activePane)
@@ -331,6 +350,7 @@ fun LocalStorageDrawer(
                                 if (ui.fullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                                 if (ui.fullScreen) "Keluar Mode Full Screen" else "Mode Full Screen",
                                 if (ui.fullScreen) "Tampilkan kembali bar sistem & ukuran normal" else "Bar sistem tersembunyi, menu & bar tetap super compact",
+                                d = d,
                             ) { onDismiss(); ops.toggleFullScreen() }
                         }
                         item {
@@ -338,15 +358,17 @@ fun LocalStorageDrawer(
                                 Icons.Rounded.DensitySmall,
                                 if (ui.densityConfig.superCompactMode) "Mode Super Compact (Aktif)" else "Mode Super Compact",
                                 "Bar atas, bawah & daftar file super rapat",
+                                d = d,
                             ) { onDismiss(); ops.toggleSuperCompact() }
                         }
                         item {
                             DrawerActionRow(
                                 if (ui.hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                 if (ui.hidden) "Sembunyikan file tersembunyi" else "Tampilkan file tersembunyi",
+                                d = d,
                             ) { onDismiss(); ops.toggleHidden() }
                         }
-                        item { DrawerActionRow(Icons.Rounded.PowerSettingsNew, "Keluar NexFM") { onDismiss(); onFinishApp() } }
+                        item { DrawerActionRow(Icons.Rounded.PowerSettingsNew, "Keluar NexFM", d = d) { onDismiss(); onFinishApp() } }
                     }
                 }
             }
@@ -355,19 +377,25 @@ fun LocalStorageDrawer(
 }
 
 @Composable
-private fun DrawerActionRow(icon: ImageVector, label: String, subtitle: String? = null, onClick: () -> Unit) {
+private fun DrawerActionRow(
+    icon: ImageVector,
+    label: String,
+    subtitle: String? = null,
+    d: DrawerTokens,
+    onClick: () -> Unit,
+) {
     val t = Nx.tokens
-    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), onClick = onClick) {
+    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(d.itemCorner), onClick = onClick) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = d.itemPadH, vertical = d.itemPadV),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(d.itemSpacing),
         ) {
-            Icon(icon, contentDescription = null, tint = t.accent, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = t.accent, modifier = Modifier.size(d.iconSize))
             Column(Modifier.weight(1f)) {
-                Text(label, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!subtitle.isNullOrBlank()) {
-                    Text(subtitle, color = t.palette.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, color = t.palette.text, fontSize = d.itemTitleSp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!subtitle.isNullOrBlank() && d.showItemSubtitle) {
+                    Text(subtitle, color = t.palette.muted, fontSize = d.itemSubSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

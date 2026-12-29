@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.theme.Nx
+import com.nexfm.ui.theme.NxCompact
 import kotlin.math.roundToInt
 
 @Composable
@@ -48,6 +49,7 @@ fun MiniAudioCard(modifier: Modifier = Modifier) {
     if (!st.visible) return
 
     val t = Nx.tokens
+    val b = NxCompact.tokens.bottomBar
     var ox by remember { mutableFloatStateOf(0f) }
     var oy by remember { mutableFloatStateOf(0f) }
 
@@ -65,44 +67,44 @@ fun MiniAudioCard(modifier: Modifier = Modifier) {
         strong = true,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = b.miniAudioPadH, vertical = b.miniAudioPadV),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (b.compact) 0.dp else 2.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .padding(start = 4.dp)
-                    .size(32.dp)
+                    .padding(start = if (b.compact) 2.dp else 4.dp)
+                    .size(b.miniAudioThumb)
                     .clip(CircleShape)
                     .background(t.accent.copy(alpha = 0.20f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = t.accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = t.accent, modifier = Modifier.size(b.miniAudioIcon))
             }
             Text(
                 text = st.title,
                 color = t.palette.text,
-                fontSize = 12.sp,
+                fontSize = b.miniAudioTitleSp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .widthIn(max = 110.dp)
-                    .padding(horizontal = 6.dp),
+                    .widthIn(max = if (b.compact) 90.dp else 110.dp)
+                    .padding(horizontal = if (b.compact) 4.dp else 6.dp),
             )
             IconButton(onClick = { Audio.skip(-1) }) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = t.palette.text, modifier = Modifier.size(b.miniAudioIcon))
             }
             IconButton(onClick = { Audio.toggle() }) {
                 Icon(
                     if (st.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (st.playing) "Jeda" else "Putar",
                     tint = t.accent,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(b.miniAudioIcon + 2.dp),
                 )
             }
             IconButton(onClick = { Audio.skip(1) }) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = t.palette.text, modifier = Modifier.size(b.miniAudioIcon))
             }
             IconButton(onClick = { Audio.cycleLoop() }) {
                 val loopIcon = when (st.loop) {
@@ -110,10 +112,10 @@ fun MiniAudioCard(modifier: Modifier = Modifier) {
                     2 -> Icons.AutoMirrored.Rounded.ArrowRightAlt
                     else -> Icons.Rounded.Repeat
                 }
-                Icon(loopIcon, contentDescription = "Mode ulang", tint = t.palette.muted, modifier = Modifier.size(18.dp))
+                Icon(loopIcon, contentDescription = "Mode ulang", tint = t.palette.muted, modifier = Modifier.size(b.miniAudioIcon - 2.dp))
             }
             IconButton(onClick = { Audio.stop() }) {
-                Icon(Icons.Rounded.Close, contentDescription = "Tutup pemutar", tint = t.palette.muted, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Close, contentDescription = "Tutup pemutar", tint = t.palette.muted, modifier = Modifier.size(b.miniAudioIcon - 2.dp))
             }
         }
     }

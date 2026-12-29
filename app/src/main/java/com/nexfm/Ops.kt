@@ -13,6 +13,8 @@ import android.system.Os
 import android.text.format.Formatter
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.filelite.debug.AppLog
+import com.filelite.debug.DebugActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -40,6 +42,7 @@ import java.util.Collections
 import java.util.TreeSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -60,6 +63,62 @@ class Ops(app: Application) : AndroidViewModel(app) {
         private const val KEY_ACTIVE_TAB = "active_tab_v1"
         private const val KEY_BOOKMARK_GROUPS = "bookmark_groups_v1"
         private const val KEY_HISTORY_SHEET_HEIGHT = "history_sheet_height_dp"
+        private const val KEY_SEARCH_HISTORY = "search_query_history_v1"
+        private const val KEY_FEAT_DIR_INFO = "feat_dir_info"
+        private const val KEY_FEAT_SAVE_SEARCH_HIST = "feat_save_search_history"
+        private const val KEY_FEAT_WILDCARD = "feat_wildcard_search"
+        private const val KEY_FEAT_DEBUG_LOG = "feat_debug_logging"
+        private const val KEY_FEAT_COMPACT_MASTER = "feat_compact_ui_master"
+        private const val KEY_FEAT_COMPACT_DRAWER = "feat_compact_drawer"
+        private const val KEY_FEAT_COMPACT_MENUS_OLD = "feat_compact_menus_dialogs"
+        private const val KEY_FEAT_COMPACT_BARS_OLD = "feat_compact_bars"
+        private const val KEY_FEAT_COMPACT_MENUS_POPUPS = "feat_compact_menus_popups"
+        private const val KEY_FEAT_COMPACT_DIALOGS_SHEETS = "feat_compact_dialogs_sheets"
+        private const val KEY_FEAT_COMPACT_TOP_BAR_TABS = "feat_compact_top_bar_tabs"
+        private const val KEY_FEAT_COMPACT_BOTTOM_BATCH = "feat_compact_bottom_batch_tools"
+        private const val KEY_FEAT_COMPACT_SETTINGS_LIST = "feat_compact_settings_list"
+
+        fun wildcardToRegex(pattern: String): Regex {
+            val sb = StringBuilder("^")
+            for (ch in pattern) {
+                when (ch) {
+                    '*' -> sb.append(".*")
+                    '?' -> sb.append(".")
+                    '\\', '.', '[', ']', '{', '}', '(', ')', '+', '^', '$', '|' -> {
+                        sb.append('\\').append(ch)
+                    }
+                    else -> sb.append(ch)
+                }
+            }
+            sb.append('$')
+            return Regex(sb.toString(), RegexOption.IGNORE_CASE)
+        }
+
+        fun compileSearchMatcher(query: String, wildcardEnabled: Boolean): (String) -> Boolean {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return { false }
+            if (wildcardEnabled && (trimmed.contains('*') || trimmed.contains('?'))) {
+                val regex = wildcardToRegex(trimmed)
+                return { candidate -> regex.matches(candidate) }
+            }
+            val lower = trimmed.lowercase()
+            return { candidate -> candidate.lowercase().contains(lower) }
+        }
+
+        fun relativePathFromRoot(root: File, item: FileItem): String {
+            val target = item.file ?: return item.entry.ifEmpty { "/" }
+            val rootPath = root.absolutePath.trimEnd('/')
+            val parentPath = target.parentFile?.absolutePath ?: ""
+            val relDir = when {
+                parentPath == rootPath -> "/"
+                rootPath.isNotEmpty() && parentPath.startsWith("$rootPath/") -> {
+                    "./" + parentPath.removePrefix("$rootPath/") + "/"
+                }
+                parentPath.isEmpty() -> "/"
+                else -> "$parentPath/"
+            }
+            return if (item.entry.isNotEmpty()) "$relDir${target.name} → ${item.entry}" else relDir
+        }
         private val CODE_EXT = Regex(".*\\.(txt|md|json|xml|yml|yaml|java|kt|js|ts|html|css|py|c|cpp|h|gradle|properties|ini|conf|log|csv|smali)$")
         private val SEARCH_EXT = Regex(".*\\.(txt|md|json|xml|yml|yaml|java|kt|js|ts|html|css|py|c|cpp|h|sh|gradle|properties|ini|conf|log|csv)$")
         private val IMG_EXT = Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp|svg|heic|avif)$")
@@ -193,6 +252,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
         var lastSwipedIndex: Int? = null
         var dragBaseSel: Set<String>? = null
         var dragStartIdx: Int = -1
+        var isSearchTab: Boolean = (kind == PaneKind.SEARCH)
+        var virtualSearchResults: List<FileItem>? = null
+        var searchQueryText: String = ""
+        var searchRootDir: File? = null
         var dragDeselectingSingle: Boolean = false
         var last = Loc(dir)
         val back = ArrayDeque<Loc>()
@@ -226,6 +289,32 @@ class Ops(app: Application) : AndroidViewModel(app) {
         showFolderCounts = prefs.getBoolean("ui_folder_counts", false),
     )
 
+    private var featureSettings = run {
+        val oldMenus = prefs.getBoolean(KEY_FEAT_COMPACT_MENUS_OLD, false)
+        val oldBars = prefs.getBoolean(KEY_FEAT_COMPACT_BARS_OLD, false)
+        val oldMaster = prefs.getBoolean(KEY_FEAT_COMPACT_MASTER, false)
+        val drawer = prefs.getBoolean(KEY_FEAT_COMPACT_DRAWER, oldMaster)
+        val menusPopups = prefs.getBoolean(KEY_FEAT_COMPACT_MENUS_POPUPS, oldMenus || oldMaster)
+        val dialogsSheets = prefs.getBoolean(KEY_FEAT_COMPACT_DIALOGS_SHEETS, oldMenus || oldMaster)
+        val topBarTabs = prefs.getBoolean(KEY_FEAT_COMPACT_TOP_BAR_TABS, oldBars || oldMaster)
+        val bottomBatch = prefs.getBoolean(KEY_FEAT_COMPACT_BOTTOM_BATCH, oldBars || oldMaster)
+        val settingsList = prefs.getBoolean(KEY_FEAT_COMPACT_SETTINGS_LIST, oldMaster)
+        val master = drawer && menusPopups && dialogsSheets && topBarTabs && bottomBatch && settingsList
+        FeatureSettings(
+            showDirInfo = prefs.getBoolean(KEY_FEAT_DIR_INFO, true),
+            saveSearchHistory = prefs.getBoolean(KEY_FEAT_SAVE_SEARCH_HIST, true),
+            wildcardSearch = prefs.getBoolean(KEY_FEAT_WILDCARD, true),
+            debugLoggingEnabled = prefs.getBoolean(KEY_FEAT_DEBUG_LOG, true),
+            compactUiMaster = master,
+            compactDrawer = drawer,
+            compactMenusPopups = menusPopups,
+            compactDialogsSheets = dialogsSheets,
+            compactTopBarTabs = topBarTabs,
+            compactBottomBatchTools = bottomBatch,
+            compactSettingsList = settingsList,
+        )
+    }
+
     private val _ui = MutableStateFlow(
         OpsUi(
             panes = panes.mapIndexed { idx, p -> toUi(idx, p) },
@@ -239,6 +328,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
             bookmarkGroups = loadBookmarkGroups(),
             historySheetHeightDp = prefs.getInt(KEY_HISTORY_SHEET_HEIGHT, 380).coerceIn(220, 680),
             densityConfig = densityConfig,
+            featureSettings = featureSettings,
+            searchHistory = loadSearchHistory(),
             fullScreen = fullScreen,
             mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
             mrFindHistory = loadMrHistory(MR_HIST_FIND),
@@ -319,6 +410,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private fun saveTabsState(list: List<PaneData> = panes, active: Int = activeIdx) {
         val arr = JSONArray()
         for (p in list) {
+            if (p.kind == PaneKind.SEARCH || p.isSearchTab) continue
             arr.put(
                 JSONObject().apply {
                     put("id", p.id)
@@ -551,6 +643,135 @@ class Ops(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(densityConfig = densityConfig) }
     }
 
+    private fun saveFeatureSettings() {
+        AppLog.setEnabled(featureSettings.debugLoggingEnabled)
+        prefs.edit()
+            .putBoolean(KEY_FEAT_DIR_INFO, featureSettings.showDirInfo)
+            .putBoolean(KEY_FEAT_SAVE_SEARCH_HIST, featureSettings.saveSearchHistory)
+            .putBoolean(KEY_FEAT_WILDCARD, featureSettings.wildcardSearch)
+            .putBoolean(KEY_FEAT_DEBUG_LOG, featureSettings.debugLoggingEnabled)
+            .putBoolean(KEY_FEAT_COMPACT_MASTER, featureSettings.compactUiMaster)
+            .putBoolean(KEY_FEAT_COMPACT_DRAWER, featureSettings.compactDrawer)
+            .putBoolean(KEY_FEAT_COMPACT_MENUS_POPUPS, featureSettings.compactMenusPopups)
+            .putBoolean(KEY_FEAT_COMPACT_DIALOGS_SHEETS, featureSettings.compactDialogsSheets)
+            .putBoolean(KEY_FEAT_COMPACT_TOP_BAR_TABS, featureSettings.compactTopBarTabs)
+            .putBoolean(KEY_FEAT_COMPACT_BOTTOM_BATCH, featureSettings.compactBottomBatchTools)
+            .putBoolean(KEY_FEAT_COMPACT_SETTINGS_LIST, featureSettings.compactSettingsList)
+            .apply()
+        _ui.update { it.copy(featureSettings = featureSettings) }
+    }
+
+    fun openFeatureSettings() {
+        _ui.update { it.copy(modal = ActiveModal.FeatureSettingsModal) }
+    }
+
+    fun openDebugPanel() {
+        if (!featureSettings.debugLoggingEnabled) {
+            toast("Aktifkan Debug Panel terlebih dahulu di Pengaturan")
+            return
+        }
+        dismissModal()
+        runCatching { DebugActivity.open(ctx) }.onFailure {
+            AppLog.e("Debug", "Gagal membuka DebugActivity", it)
+            showErrorDialog("Gagal membuka Debug Panel", it.message ?: "Error tidak diketahui")
+        }
+    }
+
+    fun showErrorDialog(title: String, message: String) {
+        AppLog.e("ErrorDialog", "$title: $message", null)
+        _ui.update { it.copy(modal = ActiveModal.ErrorDialog(title, message)) }
+    }
+
+    fun setShowDirInfo(enabled: Boolean) {
+        featureSettings = featureSettings.copy(showDirInfo = enabled)
+        saveFeatureSettings()
+    }
+
+    fun setSaveSearchHistory(enabled: Boolean) {
+        featureSettings = featureSettings.copy(saveSearchHistory = enabled)
+        saveFeatureSettings()
+    }
+
+    fun setWildcardSearch(enabled: Boolean) {
+        featureSettings = featureSettings.copy(wildcardSearch = enabled)
+        saveFeatureSettings()
+    }
+
+    fun setDebugLoggingEnabled(enabled: Boolean) {
+        featureSettings = featureSettings.copy(debugLoggingEnabled = enabled)
+        saveFeatureSettings()
+        if (enabled) AppLog.i("Settings", "Debug panel & file logging diaktifkan")
+    }
+
+    private fun updateCompact(transform: (FeatureSettings) -> FeatureSettings) {
+        val next = transform(featureSettings)
+        val master = next.compactDrawer &&
+            next.compactMenusPopups &&
+            next.compactDialogsSheets &&
+            next.compactTopBarTabs &&
+            next.compactBottomBatchTools &&
+            next.compactSettingsList
+        featureSettings = next.copy(compactUiMaster = master)
+        saveFeatureSettings()
+    }
+
+    fun setCompactUiMaster(enabled: Boolean) {
+        featureSettings = featureSettings.copy(
+            compactUiMaster = enabled,
+            compactDrawer = enabled,
+            compactMenusPopups = enabled,
+            compactDialogsSheets = enabled,
+            compactTopBarTabs = enabled,
+            compactBottomBatchTools = enabled,
+            compactSettingsList = enabled,
+        )
+        saveFeatureSettings()
+    }
+
+    fun setCompactDrawer(enabled: Boolean) = updateCompact { it.copy(compactDrawer = enabled) }
+    fun setCompactMenusPopups(enabled: Boolean) = updateCompact { it.copy(compactMenusPopups = enabled) }
+    fun setCompactDialogsSheets(enabled: Boolean) = updateCompact { it.copy(compactDialogsSheets = enabled) }
+    fun setCompactTopBarTabs(enabled: Boolean) = updateCompact { it.copy(compactTopBarTabs = enabled) }
+    fun setCompactBottomBatchTools(enabled: Boolean) = updateCompact { it.copy(compactBottomBatchTools = enabled) }
+    fun setCompactSettingsList(enabled: Boolean) = updateCompact { it.copy(compactSettingsList = enabled) }
+
+    fun loadSearchHistory(): List<String> {
+        val raw = prefs.getString(KEY_SEARCH_HISTORY, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val s = arr.optString(i).trim()
+                    if (s.isNotEmpty()) add(s)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun recordSearchQueryHistory(query: String) {
+        if (!featureSettings.saveSearchHistory) return
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        val list = loadSearchHistory().toMutableList()
+        list.removeAll { it.equals(trimmed, ignoreCase = true) }
+        list.add(0, trimmed)
+        val capped = list.take(20)
+        val arr = JSONArray()
+        capped.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_SEARCH_HISTORY, arr.toString()).apply()
+        _ui.update { it.copy(searchHistory = capped) }
+    }
+
+    fun removeSearchHistoryItem(query: String) {
+        val list = loadSearchHistory().toMutableList()
+        if (list.removeAll { it == query }) {
+            val arr = JSONArray()
+            list.forEach { arr.put(it) }
+            prefs.edit().putString(KEY_SEARCH_HISTORY, arr.toString()).apply()
+            _ui.update { it.copy(searchHistory = list) }
+        }
+    }
+
     private fun toUi(idx: Int, p: PaneData): PaneUi {
         val folders = p.items.count { it.dir }
         val (used, total, free) = saf.statsFor(p.dir)
@@ -573,10 +794,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
             usedText = Formatter.formatShortFileSize(ctx, used),
             freeText = Formatter.formatShortFileSize(ctx, free),
             totalText = Formatter.formatShortFileSize(ctx, total),
-            canBack = p.back.isNotEmpty() || p.trashBrowseDir != null,
+            usedExactText = Formatter.formatFileSize(ctx, used),
+            totalExactText = Formatter.formatFileSize(ctx, total),
+            canBack = p.back.isNotEmpty() || p.trashBrowseDir != null || p.virtualSearchResults != null,
             canFwd = p.fwd.isNotEmpty(),
             loading = p.loading,
             homePath = if (p.kind == PaneKind.TRASH) TRASH else p.homeDir.path,
+            isSearchTab = p.isSearchTab,
+            searchResults = p.virtualSearchResults.orEmpty(),
+            searchQuery = p.searchQueryText,
+            searchRoot = p.searchRootDir,
+            isExpandedSearch = !p.isSearchTab && p.virtualSearchResults != null,
         )
     }
 
@@ -593,6 +821,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 bookmarkGroups = loadBookmarkGroups(),
                 historySheetHeightDp = prefs.getInt(KEY_HISTORY_SHEET_HEIGHT, 380).coerceIn(220, 680),
                 densityConfig = densityConfig,
+                featureSettings = featureSettings,
+                searchHistory = loadSearchHistory(),
                 fullScreen = fullScreen,
                 mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
                 mrFindHistory = loadMrHistory(MR_HIST_FIND),
@@ -604,6 +834,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private fun load(idx: Int) {
         if (idx !in panes.indices) return
         val p = panes[idx]
+        if (p.virtualSearchResults != null) {
+            val baseList = p.virtualSearchResults.orEmpty()
+                .filter { it.entry.isNotEmpty() || (it.file?.exists() != false) }
+            p.virtualSearchResults = baseList
+            p.items = baseList
+            p.loading = false
+            val keys = baseList.mapTo(HashSet()) { it.key }
+            p.sel.retainAll(keys)
+            emit()
+            return
+        }
         val gen = ++p.generation
         val kind = p.kind
         val dir = p.dir
@@ -755,7 +996,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     private fun go(idx: Int, record: Boolean = true) {
         val p = panes[idx]
-        if (p.kind != PaneKind.TRASH) {
+        p.virtualSearchResults = null
+        if (p.kind != PaneKind.TRASH && p.kind != PaneKind.SEARCH) {
             val cur = Loc(p.dir, p.zip, p.prefix)
             if (p.last != cur) {
                 p.back.push(p.last)
@@ -1013,6 +1255,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
             clearSelection(activeIdx)
             return true
         }
+        if (p.isSearchTab) {
+            if (p.closable && panes.size > 2) {
+                closeTab(activeIdx)
+                return true
+            }
+            return false
+        }
+        if (p.virtualSearchResults != null) {
+            up(activeIdx)
+            return true
+        }
         if (p.kind == PaneKind.TRASH) {
             if (p.trashBrowseDir != null) {
                 up(activeIdx)
@@ -1033,6 +1286,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun history(forward: Boolean) {
         val p = panes[activeIdx]
+        if (p.isSearchTab) {
+            if (!forward && p.closable && panes.size > 2) closeTab(activeIdx)
+            return
+        }
+        if (p.virtualSearchResults != null && !forward) {
+            up(activeIdx)
+            return
+        }
         if (p.kind == PaneKind.TRASH) {
             if (!forward && p.trashBrowseDir != null) up(activeIdx)
             return
@@ -1059,6 +1320,22 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun up(idx: Int = activeIdx) {
         if (idx !in panes.indices) return
         val p = panes[idx]
+        if (p.isSearchTab) {
+            if (p.closable && panes.size > 2) closeTab(idx)
+            return
+        }
+        if (p.virtualSearchResults != null) {
+            p.virtualSearchResults = null
+            p.searchQueryText = ""
+            p.searchRootDir = null
+            p.sel.clear()
+            p.anchor = null
+            p.rangeWaiting = false
+            p.lastSwipedIndex = null
+            emit()
+            load(idx)
+            return
+        }
         if (p.kind == PaneKind.TRASH) {
             val sub = p.trashBrowseDir ?: return
             val parent = sub.parentFile
@@ -1703,6 +1980,54 @@ class Ops(app: Application) : AndroidViewModel(app) {
         searchCancelFlag.set(true)
     }
 
+    fun clearSearchResults() {
+        searchCancelFlag.set(true)
+        searchJob?.cancel()
+        _ui.update { it.copy(lastSearch = null, modal = ActiveModal.None) }
+    }
+
+    fun expandSearchToActivePane() {
+        val sr = (_ui.value.modal as? ActiveModal.SearchResults) ?: _ui.value.lastSearch ?: return
+        val targetIdx = if (panes.getOrNull(activeIdx)?.kind == PaneKind.TRASH) oppositeIdx(activeIdx) else activeIdx
+        val p = panes[targetIdx]
+        p.virtualSearchResults = sr.hits
+        p.searchQueryText = sr.query
+        p.searchRootDir = sr.root
+        p.items = sr.hits
+        p.sel.clear()
+        p.anchor = null
+        p.rangeWaiting = false
+        p.lastSwipedIndex = null
+        activeIdx = targetIdx
+        dismissModal()
+        emit()
+        toast("${sr.hits.size} hasil dikirim ke panel ${p.title}")
+    }
+
+    fun openSearchInNewTab() {
+        val sr = (_ui.value.modal as? ActiveModal.SearchResults) ?: _ui.value.lastSearch ?: return
+        val label = sr.query.take(12).ifEmpty { "Cari" }
+        val newPane = PaneData(
+            id = "search_${System.currentTimeMillis()}",
+            title = "Cari: $label",
+            kind = PaneKind.SEARCH,
+            dir = sr.root,
+            homeDir = sr.root,
+            closable = true,
+        ).apply {
+            isSearchTab = true
+            virtualSearchResults = sr.hits
+            searchQueryText = sr.query
+            searchRootDir = sr.root
+            items = sr.hits
+        }
+        panes.add(newPane)
+        activeIdx = panes.lastIndex
+        dismissModal()
+        emit()
+        toast("Tab hasil pencarian dibuka")
+    }
+
     fun runSearch(
         root: File,
         query: String,
@@ -1710,8 +2035,13 @@ class Ops(app: Application) : AndroidViewModel(app) {
         includeHidden: Boolean,
         searchZip: Boolean,
         isZipPane: Boolean,
+        includeSubdirs: Boolean = true,
     ) {
-        val q = query.trim().lowercase()
+        val rawQ = query.trim()
+        val q = rawQ.lowercase()
+        val useWildcard = featureSettings.wildcardSearch
+        val matcher = compileSearchMatcher(rawQ, useWildcard)
+
         if (isZipPane) {
             dismissModal()
             val p = panes[activeIdx]
@@ -1721,9 +2051,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 load(activeIdx)
                 return
             }
-            recordHistory(HistoryEntry(HistoryKind.SEARCH, "//SEARCH//$q", zip.path, q))
+            recordSearchQueryHistory(rawQ)
+            recordHistory(HistoryEntry(HistoryKind.SEARCH, "//SEARCH//$rawQ", zip.path, rawQ))
             val matches = p.index.orEmpty()
-                .filter { it.name.lowercase().contains(q) }
+                .filter { matcher(it.name) }
                 .map { e ->
                     FileItem(
                         name = e.name,
@@ -1735,35 +2066,36 @@ class Ops(app: Application) : AndroidViewModel(app) {
                         compressedSize = e.compressedSize,
                     )
                 }
-            val sr = ActiveModal.SearchResults(zip, q, matches, scanning = false, scannedDirs = 1, progress = 1f)
+            val sr = ActiveModal.SearchResults(zip, rawQ, matches, scanning = false, scannedDirs = 1, progress = 1f)
             _ui.update { it.copy(modal = sr, lastSearch = sr) }
             if (matches.isEmpty()) toast("Tidak ditemukan di arsip")
             return
         }
-        if (q.isEmpty()) return
+        if (rawQ.isEmpty()) return
 
-        recordHistory(HistoryEntry(HistoryKind.SEARCH, "//SEARCH//$q", root.path, q))
+        recordSearchQueryHistory(rawQ)
+        recordHistory(HistoryEntry(HistoryKind.SEARCH, "//SEARCH//$rawQ", root.path, rawQ))
+        AppLog.i("Search", "Mulai cari '$rawQ' di ${root.path} (subdir=$includeSubdirs, wildcard=$useWildcard)")
         searchJob?.cancel()
         searchCancelFlag.set(false)
 
-        val initial = ActiveModal.SearchResults(root, q, emptyList(), scanning = true, scannedDirs = 0, progress = 0.02f)
+        val initial = ActiveModal.SearchResults(root, rawQ, emptyList(), scanning = true, scannedDirs = 0, progress = 0.02f)
         _ui.update { it.copy(modal = initial, lastSearch = initial) }
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             val foundQueue = ConcurrentLinkedQueue<FileItem>()
             val visited = ConcurrentHashMap.newKeySet<String>()
-            val channel = Channel<File>(Channel.UNLIMITED)
-            val pendingDirs = AtomicInteger(1)
             val scannedDirs = AtomicInteger(0)
+            val pendingDirs = AtomicInteger(1)
+            val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            val executor = Executors.newFixedThreadPool(workerCount)
+            val dirQueue = ConcurrentLinkedQueue<File>()
+            dirQueue.add(root)
             var peakProgress = 0.02f
-            channel.trySend(root)
 
-            val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(4, 8)
-
-            // Batching / Throttling UI updater (every 150ms) dengan progress 0%-100%
             val tickerJob = launch {
                 while (isActive && !searchCancelFlag.get() && pendingDirs.get() > 0) {
-                    delay(150L)
+                    delay(120L)
                     val snap = foundQueue.toList()
                     val dirs = scannedDirs.get()
                     val pend = pendingDirs.get().coerceAtLeast(0)
@@ -1773,7 +2105,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.Main) {
                         _ui.update { st ->
                             val fs = st.lastSearch?.isFullscreen ?: false
-                            val next = ActiveModal.SearchResults(root, q, snap, scanning = true, scannedDirs = dirs, progress = prog, isFullscreen = fs)
+                            val next = ActiveModal.SearchResults(root, rawQ, snap, scanning = true, scannedDirs = dirs, progress = prog, isFullscreen = fs)
                             st.copy(
                                 lastSearch = next,
                                 modal = if (st.modal is ActiveModal.SearchResults) next else st.modal,
@@ -1783,89 +2115,107 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 }
             }
 
-            val workers = List(workerCount) {
-                launch(Dispatchers.IO) {
-                    for (dir in channel) {
-                        if (searchCancelFlag.get()) {
-                            if (pendingDirs.decrementAndGet() <= 0) channel.close()
-                            continue
+            try {
+                fun processDir(dir: File) {
+                    if (searchCancelFlag.get()) return
+                    val canon = try { dir.canonicalPath } catch (_: IOException) { dir.absolutePath }
+                    if (!visited.add(canon)) return
+                    scannedDirs.incrementAndGet()
+                    val names = dir.list() ?: return
+                    for (n in names) {
+                        if (searchCancelFlag.get()) break
+                        if (n == TRASH || (!includeHidden && n.startsWith("."))) continue
+                        val f = File(dir, n)
+                        val isDir = f.isDirectory
+                        val path = f.path
+                        val isVirtualSys = path.startsWith("/proc") || path.startsWith("/sys") || path.startsWith("/dev")
+
+                        val nameMatch = matcher(n)
+                        val contentMatch = !nameMatch && searchContent && !isVirtualSys && !isDir && hasText(f, q)
+                        if (nameMatch || contentMatch) {
+                            foundQueue.add(
+                                FileItem(
+                                    name = n,
+                                    file = f,
+                                    dir = isDir,
+                                    size = if (isDir) 0L else f.length(),
+                                    time = f.lastModified(),
+                                ),
+                            )
                         }
-                        val canon = try { dir.canonicalPath } catch (_: IOException) { dir.absolutePath }
-                        if (visited.add(canon)) {
-                            scannedDirs.incrementAndGet()
-                            // File.list() jauh lebih ringan dibanding File.listFiles() sebelum alokasi File
-                            val names = dir.list()
-                            if (names != null) {
-                                for (n in names) {
-                                    if (searchCancelFlag.get()) break
-                                    if (n == TRASH || (!includeHidden && n.startsWith("."))) continue
-                                    val f = File(dir, n)
-                                    val isDir = f.isDirectory
-                                    val path = f.path
-                                    val isVirtualSys = path.startsWith("/proc") || path.startsWith("/sys") || path.startsWith("/dev")
 
-                                    val nameMatch = n.lowercase().contains(q)
-                                    val contentMatch = !nameMatch && searchContent && !isVirtualSys && !isDir && hasText(f, q)
-                                    if (nameMatch || contentMatch) {
-                                        foundQueue.add(
-                                            FileItem(
-                                                name = n,
-                                                file = f,
-                                                dir = isDir,
-                                                size = if (isDir) 0L else f.length(),
-                                                time = f.lastModified(),
-                                            ),
-                                        )
-                                    }
-
-                                    if (searchZip && !isVirtualSys && !isDir && isZip(n)) {
-                                        try {
-                                            ZipFile(f).use { z ->
-                                                val entries = z.entries()
-                                                while (entries.hasMoreElements() && !searchCancelFlag.get()) {
-                                                    val e = entries.nextElement()
-                                                    if (e.name.lowercase().contains(q)) {
-                                                        foundQueue.add(
-                                                            FileItem(
-                                                                name = "${f.name}/${e.name}",
-                                                                entry = e.name,
-                                                                file = f,
-                                                                dir = e.isDirectory,
-                                                                size = e.size,
-                                                                time = e.time,
-                                                                compressedSize = e.compressedSize,
-                                                            ),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        } catch (_: Exception) {
+                        if (searchZip && !isVirtualSys && !isDir && isZip(n)) {
+                            try {
+                                ZipFile(f).use { z ->
+                                    val entries = z.entries()
+                                    while (entries.hasMoreElements() && !searchCancelFlag.get()) {
+                                        val e = entries.nextElement()
+                                        val entryBase = e.name.trimEnd('/').substringAfterLast('/')
+                                        if (matcher(entryBase) || matcher(e.name)) {
+                                            foundQueue.add(
+                                                FileItem(
+                                                    name = "${f.name}/${e.name}",
+                                                    entry = e.name,
+                                                    file = f,
+                                                    dir = e.isDirectory,
+                                                    size = e.size,
+                                                    time = e.time,
+                                                    compressedSize = e.compressedSize,
+                                                ),
+                                            )
                                         }
                                     }
-
-                                    if (isDir) {
-                                        pendingDirs.incrementAndGet()
-                                        channel.trySend(f)
-                                    }
                                 }
+                            } catch (ze: Exception) {
+                                AppLog.w("Search", "Gagal membaca arsip ${f.path}", ze)
                             }
                         }
-                        if (pendingDirs.decrementAndGet() <= 0) {
-                            channel.close()
+
+                        if (includeSubdirs && isDir && !isVirtualSys && !searchCancelFlag.get()) {
+                            pendingDirs.incrementAndGet()
+                            dirQueue.add(f)
                         }
                     }
                 }
-            }
 
-            workers.forEach { it.join() }
-            tickerJob.cancel()
+                val latch = java.util.concurrent.CountDownLatch(workerCount)
+                repeat(workerCount) {
+                    executor.execute {
+                        try {
+                            while (!searchCancelFlag.get()) {
+                                val nextDir = dirQueue.poll()
+                                if (nextDir != null) {
+                                    try {
+                                        processDir(nextDir)
+                                    } finally {
+                                        pendingDirs.decrementAndGet()
+                                    }
+                                } else if (pendingDirs.get() <= 0) {
+                                    break
+                                } else {
+                                    try { Thread.sleep(10L) } catch (_: InterruptedException) { break }
+                                }
+                            }
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                }
+                while (latch.count > 0 && !searchCancelFlag.get()) {
+                    latch.await(100L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
+            } finally {
+                executor.shutdownNow()
+                tickerJob.cancel()
+            }
 
             val finalList = foundQueue.toList().sortedWith(compareBy<FileItem> { !it.dir }.thenBy { it.name.lowercase() })
             val finalDirs = scannedDirs.get()
+            AppLog.i("Search", "Selesai cari '$rawQ': ${finalList.size} hasil, $finalDirs folder")
             withContext(Dispatchers.Main) {
                 _ui.update { st ->
                     val fs = st.lastSearch?.isFullscreen ?: false
-                    val doneState = ActiveModal.SearchResults(root, q, finalList, scanning = false, scannedDirs = finalDirs, progress = 1f, isFullscreen = fs)
+                    val doneState = ActiveModal.SearchResults(root, rawQ, finalList, scanning = false, scannedDirs = finalDirs, progress = 1f, isFullscreen = fs)
                     st.copy(
                         lastSearch = doneState,
                         modal = if (st.modal is ActiveModal.SearchResults) doneState else st.modal,
@@ -2191,7 +2541,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 saf.openOutput(zip).use { out ->
                     FileInputStream(tmp).use { inp -> inp.copyTo(out) }
                 }
-                if (move) for (f in files) removeRecursive(f)
+                if (move) for (f in files) {
+                    if (!removeRecursive(f)) throw IOException("Gagal menghapus sumber setelah pindah: ${f.path}")
+                }
             }
         } finally {
             tmp.delete()
@@ -2358,7 +2710,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             if (move) {
                 for ((src, _) in pendingCopy) {
                     if (cancelFlag.get()) break
-                    removeRecursive(src)
+                    if (!removeRecursive(src)) throw IOException("Sudah disalin ke tujuan, tapi sumber gagal dihapus: ${src.path}")
                 }
             }
         }
@@ -3184,17 +3536,32 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     private fun runJob(label: String, block: suspend () -> Unit) {
         cancelFlag.set(false)
+        AppLog.i("FileOp", "Mulai: $label")
         _ui.update { it.copy(busy = BusyState(title = label)) }
         viewModelScope.launch(Dispatchers.IO) {
             var error: String? = null
+            var wasCancelled = false
             try {
                 block()
+                AppLog.i("FileOp", "Selesai: $label")
             } catch (e: Exception) {
-                error = if (cancelFlag.get()) "Dibatalkan" else e.message ?: "Gagal"
+                wasCancelled = cancelFlag.get()
+                error = if (wasCancelled) "Dibatalkan" else e.message ?: e.toString()
+                if (!wasCancelled) {
+                    AppLog.e("FileOp", "Gagal: $label -> $error", e)
+                } else {
+                    AppLog.w("FileOp", "Dibatalkan: $label")
+                }
             }
             withContext(Dispatchers.Main) {
                 _ui.update { it.copy(busy = null) }
-                if (error != null) toast(error)
+                if (error != null) {
+                    if (wasCancelled) {
+                        toast(error)
+                    } else {
+                        _ui.update { it.copy(modal = ActiveModal.ErrorDialog("$label gagal", error)) }
+                    }
+                }
                 refresh()
             }
         }
@@ -3207,11 +3574,22 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private fun removeRecursive(f: File): Boolean {
         val fs = f.listFiles()
         if (fs != null && f.absolutePath == canonical(f)) {
-            for (c in fs) removeRecursive(c)
+            for (c in fs) {
+                if (!removeRecursive(c)) {
+                    AppLog.e("Delete", "Berhenti, gagal menghapus child: ${c.path}", null)
+                    return false
+                }
+            }
         } else if (fs == null) {
-            saf.resolveDocument(f)?.let { return it.delete() }
+            saf.resolveDocument(f)?.let {
+                val ok = it.delete()
+                if (!ok) AppLog.e("Delete", "Gagal menghapus via SAF: ${f.path}", null)
+                return ok
+            }
         }
-        return saf.delete(f)
+        val ok = saf.delete(f)
+        if (!ok) AppLog.e("Delete", "Gagal menghapus: ${f.path}", null)
+        return ok
     }
 
     private fun extractZip(zip: File, base: String, out: File) {

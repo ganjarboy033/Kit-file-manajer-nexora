@@ -43,5 +43,18 @@
             android:authorities="com.nexfm.files"
             android:exported="false"
             android:grantUriPermissions="true"/>
+        <activity
+            android:name="com.filelite.debug.DebugActivity"
+            android:exported="false"
+            android:label="NexFM Debug Panel"
+            android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <provider
+            android:name="com.filelite.debug.LogProvider"
+            android:authorities="${applicationId}.debuglog"
+            android:exported="false"
+            android:grantUriPermissions="true"/>
+        <receiver
+            android:name="com.filelite.debug.TestReceiver"
+            android:exported="false"/>
     </application>
 </manifest>

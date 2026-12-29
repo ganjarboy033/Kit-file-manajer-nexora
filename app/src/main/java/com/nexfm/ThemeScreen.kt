@@ -48,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.scale
 import com.nexfm.ui.background.rememberBackgroundPhotoPicker
 import com.nexfm.ui.command.NxCommandBar
 import com.nexfm.ui.command.NxRegistry
@@ -64,6 +66,7 @@ import com.nexfm.ui.presets.TabStyle
 import com.nexfm.ui.theme.DarkMode
 import com.nexfm.ui.theme.MotionLevel
 import com.nexfm.ui.theme.Nx
+import com.nexfm.ui.theme.NxCompact
 import com.nexfm.ui.theme.NxThemeStore
 import com.nexfm.ui.theme.ThemePack
 import com.nexfm.ui.theme.ThemePacks
@@ -74,30 +77,39 @@ fun ThemeScreen(
     store: NxThemeStore,
     bottomPad: PaddingValues,
     densityConfig: UiDensityConfig = UiDensityConfig(),
+    featureSettings: FeatureSettings = FeatureSettings(),
     onSetCompactPreset: (Boolean) -> Unit = {},
     onSetRowTextSp: (Float) -> Unit = {},
     onSetRowPaddingDp: (Int) -> Unit = {},
     onSetShowFolderCounts: (Boolean) -> Unit = {},
+    onSetCompactUiMaster: (Boolean) -> Unit = {},
+    onSetCompactDrawer: (Boolean) -> Unit = {},
+    onSetCompactMenusPopups: (Boolean) -> Unit = {},
+    onSetCompactDialogsSheets: (Boolean) -> Unit = {},
+    onSetCompactTopBarTabs: (Boolean) -> Unit = {},
+    onSetCompactBottomBatchTools: (Boolean) -> Unit = {},
+    onSetCompactSettingsList: (Boolean) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val t = Nx.tokens
+    val st = NxCompact.tokens.settings
     val pickPhoto = rememberBackgroundPhotoPicker(store)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 14.dp,
-            end = 14.dp,
-            top = 12.dp,
+            start = st.screenPadH,
+            end = st.screenPadH,
+            top = st.screenPadV,
             bottom = bottomPad.calculateBottomPadding() + 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(st.groupSpacing),
     ) {
         item {
-            GlassSurface(Modifier.fillMaxWidth(), strong = true) {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner), strong = true) {
                 Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = st.cardPad, vertical = if (st.compact) 6.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -172,10 +184,66 @@ fun ThemeScreen(
             }
         }
 
+        item { SectionHead("Compact Mode (UI Sistem & Non-Direktori)") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    CompactSettingsToggleRow(
+                        title = "Master Compact Mode",
+                        subtitle = "Aktifkan atau nonaktifkan seluruh area UI sistem sekaligus",
+                        checked = featureSettings.compactUiMaster,
+                        onCheckedChange = onSetCompactUiMaster,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Compact Navigation Drawer",
+                        subtitle = "Perkecil lebar, padding, ikon & tinggi item sidebar",
+                        checked = featureSettings.compactDrawer,
+                        onCheckedChange = onSetCompactDrawer,
+                        indented = true,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Compact Menus & Popups",
+                        subtitle = "Rapatkan jarak & font menu, dropdown serta popup aksi",
+                        checked = featureSettings.compactMenusPopups,
+                        onCheckedChange = onSetCompactMenusPopups,
+                        indented = true,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Compact Dialogs & Bottom Sheets",
+                        subtitle = "Kurangi margin, padding & jarak antar elemen dialog/sheet",
+                        checked = featureSettings.compactDialogsSheets,
+                        onCheckedChange = onSetCompactDialogsSheets,
+                        indented = true,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Compact Top Bar & Tabs",
+                        subtitle = "Dimensi header & tab panel lebih ramping tanpa potong area sentuh",
+                        checked = featureSettings.compactTopBarTabs,
+                        onCheckedChange = onSetCompactTopBarTabs,
+                        indented = true,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Compact Bottom Batch Tools",
+                        subtitle = "Rampingkan toolbar bawah, batch tools & mini audio",
+                        checked = featureSettings.compactBottomBatchTools,
+                        onCheckedChange = onSetCompactBottomBatchTools,
+                        indented = true,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Compact Settings List",
+                        subtitle = "Rapatkan grup kategori, kartu & baris pengaturan",
+                        checked = featureSettings.compactSettingsList,
+                        onCheckedChange = onSetCompactSettingsList,
+                        indented = true,
+                    )
+                }
+            }
+        }
+
         item { SectionHead("Ukuran Font & Kepadatan (Custom)") }
         item {
-            GlassSurface(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(false to "Default (Santai)", true to "Padat (MT Style)").forEach { (compact, lbl) ->
                             val sel = densityConfig.compactMode == compact
@@ -406,20 +474,74 @@ fun ThemeScreen(
 }
 
 @Composable
+private fun CompactSettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    indented: Boolean = false,
+) {
+    val t = Nx.tokens
+    val st = NxCompact.tokens.settings
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = if (indented) st.indentStart else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 6.dp)) {
+            Text(
+                title,
+                color = t.palette.text,
+                fontSize = st.titleSp,
+                fontWeight = if (indented) FontWeight.Medium else FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                color = t.palette.muted,
+                fontSize = st.subSp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.scale(st.switchScale),
+        )
+    }
+}
+
+@Composable
 private fun SectionHead(text: String) {
-    Text(text, color = Nx.tokens.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    val st = NxCompact.tokens.settings
+    Text(
+        text,
+        color = Nx.tokens.palette.text,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = st.sectionHeadSp,
+        modifier = Modifier.padding(start = 4.dp, top = st.sectionHeadTopPad),
+    )
 }
 
 @Composable
 private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val t = Nx.tokens
-    GlassSurface(onClick = onClick, strong = selected, shape = CircleShape) {
-        Box(Modifier.height(40.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+    val st = NxCompact.tokens.settings
+    GlassSurface(
+        onClick = onClick,
+        strong = selected,
+        shape = CircleShape,
+        modifier = Modifier.minimumInteractiveComponentSize(),
+    ) {
+        Box(Modifier.height(st.chipHeight).padding(horizontal = st.chipPadH), contentAlignment = Alignment.Center) {
             Text(
                 label,
                 color = if (selected) t.accent else t.palette.text,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 12.sp,
+                fontSize = st.chipSp,
             )
         }
     }
