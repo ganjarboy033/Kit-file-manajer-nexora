@@ -1,0 +1,172 @@
+=== ALISAGIT BUILD LOG EXPORT (ERROR SAJA) ===
+Repositori : ganjarboy033/Kit-file-manajer-nexora
+Build      : Build NexFM APK
+Job        : build
+Run ID     : #52566196037
+Total Baris: 462 | Error Terdeteksi: 31 | Warning: 14
+Diekspor   : 2026-12-29 23:47:03
+========================================================================
+
+L    3       2026-12-29T16:40:52.7377784Z Hosted Compute Agent
+L    4       2026-12-29T16:40:52.7378401Z Version: 20261207.648
+L    5       2026-12-29T16:40:52.7378952Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+L    6 [ERR] 2026-12-29T16:40:52.7379609Z Build Date: 2026-12-07T12:11:09Z
+L    7       2026-12-29T16:40:52.7380293Z Worker ID: {e96e9158-000e-46c8-9313-4a2ceeb96bb0}
+L    8       2026-12-29T16:40:52.7380919Z Region: southcentralus
+L    9       2026-12-29T16:40:52.7381474Z Cloud: Azure
+L   14       2026-12-29T16:40:52.7385229Z LTS
+L   15       2026-12-29T16:40:52.7385685Z ##[endgroup]
+L   16       2026-12-29T16:40:52.7386202Z ##[group]Runner Image
+L   17 [ERR] 2026-12-29T16:40:52.7386797Z Image: ubuntu-26.04
+L   18       2026-12-29T16:40:52.7387299Z Version: 20261214.36.1
+L   19 [ERR] 2026-12-29T16:40:52.7388527Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+L   20 [ERR] 2026-12-29T16:40:52.7389965Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+L   21       2026-12-29T16:40:52.7391289Z ##[endgroup]
+L   22       2026-12-29T16:40:52.7392568Z ##[group]GITHUB_TOKEN Permissions
+L   23       2026-12-29T16:40:52.7394700Z Contents: read
+L   24       2026-12-29T16:40:52.7395272Z Metadata: read
+L   25       2026-12-29T16:40:52.7395743Z Packages: read
+L   26       2026-12-29T16:40:52.7396307Z ##[endgroup]
+L   27 [ERR] 2026-12-29T16:40:52.7398449Z Secret source: Actions
+L   28 [ERR] 2026-12-29T16:40:52.7399370Z Cache mode: write
+L   29       2026-12-29T16:40:52.7400040Z Prepare workflow directory
+L   30       2026-12-29T16:40:52.7659400Z Prepare all required actions
+L   31       2026-12-29T16:40:52.7710599Z Getting action download info
+L   33       2026-12-29T16:40:53.2723563Z Download action repository 'actions/setup-java@v4' (SHA:cf277c60eb25467037889841efdb72551f06f6c3)
+L   34       2026-12-29T16:40:53.8763111Z Download action repository 'gradle/actions@v4' (SHA:ed408507eac070d1f99cc633dbcf757c94c7933a)
+L   35       2026-12-29T16:40:55.0916449Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+L   36 [ERR] 2026-12-29T16:40:55.2897964Z Complete job name: build
+L   37       2026-12-29T16:40:55.3447810Z ##[group]Run actions/checkout@v4
+L   38       2026-12-29T16:40:55.3448159Z with:
+L   39       2026-12-29T16:40:55.3448344Z   repository: ganjarboy033/Kit-file-manajer-nexora
+L   42       2026-12-29T16:40:55.3450117Z   ssh-user: git
+L   43       2026-12-29T16:40:55.3450314Z   persist-credentials: true
+L   44       2026-12-29T16:40:55.3450517Z   clean: true
+L   45 [ERR] 2026-12-29T16:40:55.3450688Z   sparse-checkout-cone-mode: true
+L   46       2026-12-29T16:40:55.3450891Z   fetch-depth: 1
+L   47       2026-12-29T16:40:55.3451063Z   fetch-tags: false
+L   48       2026-12-29T16:40:55.3451225Z   show-progress: true
+L  119       2026-12-29T16:40:56.3673295Z with:
+L  120       2026-12-29T16:40:56.3673419Z   distribution: temurin
+L  121       2026-12-29T16:40:56.3673553Z   java-version: 17
+L  122 [ERR] 2026-12-29T16:40:56.3673679Z   java-package: jdk
+L  123       2026-12-29T16:40:56.3673809Z   check-latest: false
+L  124       2026-12-29T16:40:56.3673938Z   server-id: github
+L  125 [ERR] 2026-12-29T16:40:56.3674074Z   server-username: GITHUB_ACTOR
+L  126       2026-12-29T16:40:56.3674227Z   server-password: GITHUB_TOKEN
+L  127       2026-12-29T16:40:56.3674392Z   overwrite-settings: true
+L  128       2026-12-29T16:40:56.3674534Z   job-status: success
+L  160       2026-12-29T16:40:56.5407271Z   add-job-summary-as-pr-comment: never
+L  161       2026-12-29T16:40:56.5407564Z   dependency-graph: disabled
+L  162       2026-12-29T16:40:56.5407875Z   dependency-graph-report-dir: dependency-graph-reports
+L  163 [ERR] 2026-12-29T16:40:56.5408215Z   dependency-graph-continue-on-failure: true
+L  164       2026-12-29T16:40:56.5408526Z   build-scan-publish: false
+L  165       2026-12-29T16:40:56.5408779Z   validate-wrappers: true
+L  166       2026-12-29T16:40:56.5409129Z   allow-snapshot-wrappers: false
+L  176       2026-12-29T16:40:56.9772985Z ##[group]Restore Gradle state from cache
+L  177       2026-12-29T16:40:57.1426901Z Cache hit for restore-key: gradle-home-v1|Linux-X64|build[012b68679db25c7fb60fb10461517ba4]-e460765dab065e7c934d2e46673a0b56207ad043
+L  178       2026-12-29T16:40:57.8414580Z Received 3592387 of 3592387 (100.0%), 6.4 MBs/sec
+L  179 [ERR] 2026-12-29T16:40:57.8415135Z Cache Size: ~3 MB (3592387 B)
+L  180       2026-12-29T16:40:57.8438515Z [command]/usr/bin/tar -xf /home/runner/work/_temp/31bf5706-b2e5-4834-975c-872e7dc9fb1c/cache.tzst -P -C /home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora --use-compress-program unzstd
+L  181       2026-12-29T16:40:57.9355334Z Cache restored successfully
+L  182       2026-12-29T16:40:57.9362340Z Restored cache entry with key gradle-home-v1|Linux-X64|build[012b68679db25c7fb60fb10461517ba4]-dbb7582245480b4bef3a3837beb4a778254d713a to /home/runner/.gradle/caches,/home/runner/.gradle/notifications,/home/runner/.gradle/.setup-gradle in 960ms
+L  185       2026-12-29T16:40:58.1404612Z Cache hit for: gradle-instrumented-jars-v1-e297693d779342a5fa3b283cea3ae6ba
+L  186       2026-12-29T16:40:58.1418748Z Cache hit for: gradle-dependencies-v1-836ff9653a60f45cf68d2dfa01624b95
+L  187       2026-12-29T16:40:58.4622841Z Received 114108 of 114108 (100.0%), 0.6 MBs/sec
+L  188 [ERR] 2026-12-29T16:40:58.4623441Z Cache Size: ~0 MB (114108 B)
+L  189       2026-12-29T16:40:58.4637061Z [command]/usr/bin/tar -xf /home/runner/work/_temp/ee1ea754-90f2-48a0-8cb7-ec4a6b02f289/cache.tzst -P -C /home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora --use-compress-program unzstd
+L  190       2026-12-29T16:40:58.4785771Z Cache restored successfully
+L  191       2026-12-29T16:40:58.4787535Z Restored cache entry with key gradle-groovy-dsl-v1-d6b3497efdf34b54f3a1fe23990b1eb0 to /home/runner/.gradle/caches/*/groovy-dsl/*/ in 541ms
+L  192       2026-12-29T16:40:58.4978165Z Received 76119 of 76119 (100.0%), 0.3 MBs/sec
+L  193 [ERR] 2026-12-29T16:40:58.4978773Z Cache Size: ~0 MB (76119 B)
+L  194       2026-12-29T16:40:58.4991451Z [command]/usr/bin/tar -xf /home/runner/work/_temp/53777fb9-906f-4388-b321-5573c5c8f338/cache.tzst -P -C /home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora --use-compress-program unzstd
+L  195       2026-12-29T16:40:58.5091933Z Cache restored successfully
+L  196       2026-12-29T16:40:58.5093148Z Restored cache entry with key gradle-instrumented-jars-v1-e297693d779342a5fa3b283cea3ae6ba to /home/runner/.gradle/caches/jars-*/*/ in 573ms
+L  197       2026-12-29T16:40:59.2689399Z Received 109051904 of 213782766 (51.0%), 104.0 MBs/sec
+L  198       2026-12-29T16:40:59.2872518Z Received 88080384 of 331350986 (26.6%), 84.0 MBs/sec
+L  199       2026-12-29T16:40:59.8996413Z Received 213782766 of 213782766 (100.0%), 125.0 MBs/sec
+L  200 [ERR] 2026-12-29T16:40:59.8997961Z Cache Size: ~204 MB (213782766 B)
+L  201       2026-12-29T16:40:59.9093512Z [command]/usr/bin/tar -xf /home/runner/work/_temp/ba0d9f73-125c-4f02-ac0d-18dc85c4dfc7/cache.tzst -P -C /home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora --use-compress-program unzstd
+L  202       2026-12-29T16:41:00.2883260Z Received 264241152 of 331350986 (79.7%), 126.0 MBs/sec
+L  203       2026-12-29T16:41:00.9530279Z Received 331350986 of 331350986 (100.0%), 118.5 MBs/sec
+L  204 [ERR] 2026-12-29T16:41:00.9532928Z Cache Size: ~316 MB (331350986 B)
+L  205       2026-12-29T16:41:00.9816379Z [command]/usr/bin/tar -xf /home/runner/work/_temp/c2bd483c-3f9c-4d48-b343-32e710adfbd3/cache.tzst -P -C /home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora --use-compress-program unzstd
+L  206       2026-12-29T16:41:01.6583130Z Cache restored successfully
+L  207       2026-12-29T16:41:01.6755040Z Restored cache entry with key gradle-dependencies-v1-836ff9653a60f45cf68d2dfa01624b95 to /home/runner/.gradle/caches/modules-*/files-*/*/*/*/* in 3739ms
+L  216       2026-12-29T16:41:04.9419319Z Cache hit for: gradle-9.3.1
+L  217       2026-12-29T16:41:06.1148277Z Received 117440512 of 136943103 (85.8%), 112.0 MBs/sec
+L  218       2026-12-29T16:41:06.7927776Z Received 136943103 of 136943103 (100.0%), 77.8 MBs/sec
+L  219 [ERR] 2026-12-29T16:41:06.7929174Z Cache Size: ~131 MB (136943103 B)
+L  220       2026-12-29T16:41:06.7947747Z [command]/usr/bin/tar -xf /home/runner/work/_temp/53cc25d2-bd13-4de0-8fef-4d1bcb1fd4a7/cache.tzst -P -C /home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora --use-compress-program unzstd
+L  221       2026-12-29T16:41:06.9343531Z Cache restored successfully
+L  222       2026-12-29T16:41:06.9408228Z Restored Gradle distribution gradle-9.3.1 from cache to /home/runner/work/_temp/.gradle-actions/gradle-installations/downloads/gradle-9.3.1-bin.zip
+L  288       2026-12-29T16:41:21.2428780Z > Task :app:mergeReleaseNativeLibs
+L  289       2026-12-29T16:41:21.9462805Z 
+L  290       2026-12-29T16:41:21.9480638Z > Task :app:stripReleaseDebugSymbols
+L  291 [ERR] 2026-12-29T16:41:21.9513167Z Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+L  292       2026-12-29T16:41:22.0482496Z 
+L  293       2026-12-29T16:41:22.0543643Z > Task :app:extractReleaseNativeSymbolTables
+L  294       2026-12-29T16:41:22.0566362Z > Task :app:checkReleaseDuplicateClasses
+L  338       2026-12-29T16:41:52.9453062Z > Task :app:mergeLibDexDebug
+L  339       2026-12-29T16:41:52.9512667Z 
+L  340       2026-12-29T16:41:52.9553169Z > Task :app:stripDebugDebugSymbols
+L  341 [ERR] 2026-12-29T16:41:52.9603197Z Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+L  342       2026-12-29T16:41:52.9632244Z 
+L  343       2026-12-29T16:41:52.9693012Z > Task :app:validateSigningDebug
+L  344       2026-12-29T16:41:52.9703134Z > Task :app:writeDebugAppMetadata
+L  348       2026-12-29T16:42:23.4453825Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/HistorySheet.kt:246:62 'val Icons.Rounded.Label: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Label.
+L  349       2026-12-29T16:42:23.4565716Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/HistorySheet.kt:554:88 'val Icons.Rounded.Label: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Label.
+L  350       2026-12-29T16:42:23.4593706Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/HistorySheet.kt:583:100 'val Icons.Rounded.Label: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Label.
+L  351 [ERR] 2026-12-29T16:42:23.4623277Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/Modals.kt:460:62 'val Icons.Rounded.ChromeReaderMode: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ChromeReaderMode.
+L  352 [ERR] 2026-12-29T16:42:23.4652944Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/Modals.kt:568:58 'val Icons.Rounded.ChromeReaderMode: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ChromeReaderMode.
+L  353       2026-12-29T16:42:23.4683427Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/Modals.kt:646:52 'val Icons.Rounded.NoteAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.NoteAdd.
+L  354       2026-12-29T16:42:23.4712974Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/ui/command/NxCommandBar.kt:72:73 'val Icons.Rounded.Send: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Send.
+L  355       2026-12-29T16:42:23.4741972Z 
+L  357       2026-12-29T16:42:23.4793276Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/HistorySheet.kt:246:62 'val Icons.Rounded.Label: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Label.
+L  358       2026-12-29T16:42:23.4823294Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/HistorySheet.kt:554:88 'val Icons.Rounded.Label: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Label.
+L  359       2026-12-29T16:42:23.4853008Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/HistorySheet.kt:583:100 'val Icons.Rounded.Label: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Label.
+L  360 [ERR] 2026-12-29T16:42:23.4882913Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/Modals.kt:460:62 'val Icons.Rounded.ChromeReaderMode: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ChromeReaderMode.
+L  361 [ERR] 2026-12-29T16:42:23.4892849Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/Modals.kt:568:58 'val Icons.Rounded.ChromeReaderMode: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.ChromeReaderMode.
+L  362       2026-12-29T16:42:23.4894470Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/Modals.kt:646:52 'val Icons.Rounded.NoteAdd: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.NoteAdd.
+L  363       2026-12-29T16:42:23.4896219Z w: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/src/main/java/com/nexfm/ui/command/NxCommandBar.kt:72:73 'val Icons.Rounded.Send: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.Send.
+L  364       2026-12-29T16:42:25.9426294Z 
+L  378       2026-12-29T16:42:42.9492694Z > Task :app:createDebugApkListingFileRedirect
+L  379       2026-12-29T16:42:42.9522432Z > Task :app:assembleDebug
+L  380       2026-12-29T16:42:56.8432989Z > Task :app:lintVitalAnalyzeRelease
+L  381 [ERR] 2026-12-29T16:42:59.7428967Z ERROR: Missing classes detected while running R8. Please add the missing classes or apply additional keep rules that are generated in /home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/app/build/outputs/mapping/release/missing_rules.txt.
+L  382       2026-12-29T16:42:59.7429939Z 
+L  383 [ERR] 2026-12-29T16:42:59.7431933Z ERROR: R8: Missing class com.github.luben.zstd.ZstdInputStream (referenced from: com.github.luben.zstd.ZstdInputStream org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStream.decIS and 8 other contexts)
+L  384       2026-12-29T16:42:59.7433776Z Missing class com.github.luben.zstd.ZstdOutputStream (referenced from: com.github.luben.zstd.ZstdOutputStream org.apache.commons.compress.compressors.zstandard.ZstdCompressorOutputStream.encOS and 5 other contexts)
+L  385       2026-12-29T16:42:59.7435426Z Missing class org.brotli.dec.BrotliInputStream (referenced from: org.brotli.dec.BrotliInputStream org.apache.commons.compress.compressors.brotli.BrotliCompressorInputStream.brotliInputStream and 9 other contexts)
+L  386       2026-12-29T16:42:59.7452635Z > Task :app:minifyReleaseWithR8 FAILED
+L  387       2026-12-29T16:43:21.5427428Z gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798562471495.json
+L  388       2026-12-29T16:43:21.6430153Z 
+L  389       2026-12-29T16:43:21.6430187Z 
+L  390 [ERR] 2026-12-29T16:43:21.6435587Z FAILURE: Build failed with an exception.
+L  391       2026-12-29T16:43:21.6436491Z [Incubating] Problems report is available at: file:///home/runner/work/Kit-file-manajer-nexora/Kit-file-manajer-nexora/build/reports/problems/problems-report.html
+L  392       2026-12-29T16:43:21.6445055Z 
+L  393       2026-12-29T16:43:21.6445062Z 
+L  394 [ERR] 2026-12-29T16:43:21.6475805Z * What went wrong:
+L  395 [ERR] 2026-12-29T16:43:21.6476201Z Execution failed for task ':app:minifyReleaseWithR8'.
+L  396       2026-12-29T16:43:21.6476854Z > A failure occurred while executing com.android.build.gradle.internal.tasks.R8Task$R8Runnable
+L  397       2026-12-29T16:43:21.6477386Z    > Compilation failed to complete
+L  398       2026-12-29T16:43:21.6477625Z 
+L  402       2026-12-29T16:43:21.6478913Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+L  403       2026-12-29T16:43:21.6479376Z > Get more help at https://help.gradle.org.
+L  404       2026-12-29T16:43:21.6479599Z 
+L  405 [ERR] 2026-12-29T16:43:21.6479707Z BUILD FAILED in 2m 13s
+L  406       2026-12-29T16:43:21.6480145Z Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+L  407       2026-12-29T16:43:21.6512148Z 
+L  408       2026-12-29T16:43:21.6513558Z You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+L  409       2026-12-29T16:43:21.6532271Z 
+L  410       2026-12-29T16:43:21.6533230Z For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+L  411       2026-12-29T16:43:21.6534125Z 80 actionable tasks: 77 executed, 3 up-to-date
+L  412 [ERR] 2026-12-29T16:43:22.1065690Z ##[error]Process completed with exit code 1.
+L  413       2026-12-29T16:43:22.1206767Z Post job cleanup.
+L  414       2026-12-29T16:43:22.3001950Z In post-action step
+L  415       2026-12-29T16:43:22.3010763Z ##[group]Stopping Gradle daemons
+L  458       2026-12-29T16:43:30.1392591Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+L  459       2026-12-29T16:43:30.1428027Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+L  460       2026-12-29T16:43:30.1835758Z Cleaning up orphan processes
+L  461 [ERR] 2026-12-29T16:43:30.2105185Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-java@v4, gradle/actions/setup-gradle@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+L  462       

@@ -48,7 +48,11 @@ jobs:
       - name: Upload NexFM Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: NexFM-apk
-          path: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/debug/*.apk
+          name: NexFM-release-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Upload NexFM Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexFM-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
