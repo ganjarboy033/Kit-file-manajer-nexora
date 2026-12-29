@@ -73,6 +73,10 @@ import kotlin.math.roundToInt
 fun ThemeScreen(
     store: NxThemeStore,
     bottomPad: PaddingValues,
+    densityConfig: UiDensityConfig = UiDensityConfig(),
+    onSetCompactPreset: (Boolean) -> Unit = {},
+    onSetRowTextSp: (Float) -> Unit = {},
+    onSetRowPaddingDp: (Int) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -163,6 +167,42 @@ fun ThemeScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        item { SectionHead("Kepadatan Daftar Berkas (MT Style)") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(false to "Default (Santai)", true to "Padat (MT Style)").forEach { (compact, lbl) ->
+                            val sel = densityConfig.compactMode == compact
+                            Box(
+                                Modifier.weight(1f).height(42.dp).clip(CircleShape)
+                                    .background(if (sel) t.accent else t.palette.variant.copy(alpha = 0.5f))
+                                    .pressable {
+                                        onSetCompactPreset(compact)
+                                        store.run("/density ${if (compact) "compact" else "comfortable"}")
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(lbl, color = if (sel) t.onAccent else t.palette.text, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    Text("Ukuran teks daftar: ${"%.1f".format(densityConfig.rowTextSp)} sp", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = densityConfig.rowTextSp,
+                        onValueChange = onSetRowTextSp,
+                        valueRange = 9.5f..16f,
+                    )
+                    Text("Padding baris: ${densityConfig.rowPaddingDp} dp", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = densityConfig.rowPaddingDp.toFloat(),
+                        onValueChange = { onSetRowPaddingDp(it.roundToInt()) },
+                        valueRange = 1f..14f,
+                    )
                 }
             }
         }

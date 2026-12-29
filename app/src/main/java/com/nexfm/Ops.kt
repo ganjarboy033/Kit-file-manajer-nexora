@@ -14,10 +14,14 @@ import android.text.format.Formatter
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -33,7 +37,10 @@ import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.Collections
 import java.util.TreeSet
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -76,14 +83,6 @@ class Ops(app: Application) : AndroidViewModel(app) {
             ""
         }
 
-        fun remove(f: File): Boolean {
-            val fs = f.listFiles()
-            if (fs != null && f.absolutePath == canonical(f)) {
-                for (c in fs) remove(c)
-            }
-            return f.delete()
-        }
-
         fun inside(child: File, parent: File): Boolean =
             (child.canonicalPath + "/").startsWith(parent.canonicalPath + "/")
     }
@@ -92,7 +91,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         var zip: File? = null
         var prefix: String = ""
         var filter: String = ""
-        var index: List<ZipEntry>? = null
+        var index: List<ZipNode>? = null
         var items: List<FileItem> = emptyList()
         var generation = 0
         val sel = LinkedHashSet<String>()
@@ -104,13 +103,24 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     private val ctx: Context get() = getApplication<Application>()
     private val prefs = ctx.getSharedPreferences("set", 0)
+    val saf = SafBridge(ctx)
+
     private val panes = listOf(PaneData(initialHome()), PaneData(initialHome()))
     private val cancelFlag = AtomicBoolean(false)
+    private val searchCancelFlag = AtomicBoolean(false)
+    private var searchJob: Job? = null
 
     private var activeIdx = 0
     private var hidden = prefs.getBoolean("hidden", false)
     private var sort = prefs.getInt("sort", 0)
     private var globalFilter = ""
+    private var pendingHighlight: HighlightTarget? = null
+
+    private var densityConfig = UiDensityConfig(
+        compactMode = prefs.getBoolean("ui_compact", false),
+        rowTextSp = prefs.getFloat("ui_text_sp", 12.5f),
+        rowPaddingDp = prefs.getInt("ui_row_pad", 7),
+    )
 
     private val _ui = MutableStateFlow(
         OpsUi(
@@ -118,6 +128,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
             hidden = hidden,
             sort = sort,
             hasPermission = checkStoragePermission(),
+            volumes = saf.listVolumes(),
+            history = loadHistory(),
+            bookmarks = bookmarks().toList(),
+            densityConfig = densityConfig,
         ),
     )
     val ui: StateFlow<OpsUi> = _ui.asStateFlow()
@@ -126,9 +140,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
     var onOpenViewer: ((File) -> Unit)? = null
     var onOpenVideo: ((File) -> Unit)? = null
     var onLaunchIntent: ((Intent) -> Unit)? = null
+    var onRequestSafTree: ((String, Intent) -> Unit)? = null
 
     init {
-        remove(File(ctx.cacheDir, "open"))
+        removeRecursive(File(ctx.cacheDir, "open"))
         refresh()
     }
 
@@ -145,8 +160,33 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun updatePermissionState() {
-        _ui.update { it.copy(hasPermission = checkStoragePermission()) }
+        _ui.update {
+            it.copy(
+                hasPermission = checkStoragePermission(),
+                volumes = saf.listVolumes(),
+            )
+        }
         refresh()
+    }
+
+    fun refreshVolumes() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val vols = saf.listVolumes()
+            withContext(Dispatchers.Main) {
+                _ui.update { it.copy(volumes = vols) }
+            }
+        }
+    }
+
+    fun requestSafAccess(rootPath: String) {
+        onRequestSafTree?.invoke(rootPath, saf.buildOpenTreeIntent(rootPath))
+    }
+
+    fun onSafTreeGranted(rootPath: String, uri: Uri) {
+        saf.saveTreeUri(rootPath, uri)
+        refreshVolumes()
+        refresh()
+        toast("Izin akses penyimpanan eksternal tersimpan")
     }
 
     fun clearToast() {
@@ -173,10 +213,41 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         load(0)
         load(1)
+        refreshVolumes()
+    }
+
+    // ---------- Density / MT Compact Customization ----------
+    fun setCompactPreset(compact: Boolean) {
+        densityConfig = if (compact) {
+            UiDensityConfig(compactMode = true, rowTextSp = 11f, rowPaddingDp = 3)
+        } else {
+            UiDensityConfig(compactMode = false, rowTextSp = 12.5f, rowPaddingDp = 7)
+        }
+        saveDensity()
+    }
+
+    fun setRowTextSp(sp: Float) {
+        densityConfig = densityConfig.copy(rowTextSp = sp.coerceIn(9.5f, 17f))
+        saveDensity()
+    }
+
+    fun setRowPaddingDp(dp: Int) {
+        densityConfig = densityConfig.copy(rowPaddingDp = dp.coerceIn(1, 14))
+        saveDensity()
+    }
+
+    private fun saveDensity() {
+        prefs.edit()
+            .putBoolean("ui_compact", densityConfig.compactMode)
+            .putFloat("ui_text_sp", densityConfig.rowTextSp)
+            .putInt("ui_row_pad", densityConfig.rowPaddingDp)
+            .apply()
+        _ui.update { it.copy(densityConfig = densityConfig) }
     }
 
     private fun toUi(idx: Int, p: PaneData): PaneUi {
         val folders = p.items.count { it.dir }
+        val (used, total, free) = saf.statsFor(p.dir)
         return PaneUi(
             index = idx,
             dir = p.dir,
@@ -188,8 +259,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
             anchor = p.anchor,
             folders = folders,
             files = p.items.size - folders,
-            freeText = Formatter.formatShortFileSize(ctx, p.dir.usableSpace),
-            totalText = Formatter.formatShortFileSize(ctx, p.dir.totalSpace),
+            usedText = Formatter.formatShortFileSize(ctx, used),
+            freeText = Formatter.formatShortFileSize(ctx, free),
+            totalText = Formatter.formatShortFileSize(ctx, total),
             canBack = p.back.isNotEmpty(),
             canFwd = p.fwd.isNotEmpty(),
         )
@@ -204,6 +276,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 sort = sort,
                 globalFilter = globalFilter,
                 hasPermission = checkStoragePermission(),
+                bookmarks = bookmarks().toList(),
+                densityConfig = densityConfig,
             )
         }
     }
@@ -234,14 +308,33 @@ class Ops(app: Application) : AndroidViewModel(app) {
                                 name = f.name,
                                 file = f,
                                 dir = f.isDirectory,
-                                size = f.length(),
+                                size = if (f.isDirectory) 0L else f.length(),
                                 time = f.lastModified(),
                             )
                         }
+                    } else {
+                        val safItems = saf.listViaSaf(dir, showHidden)
+                        if (safItems != null) out.addAll(safItems)
                     }
                 } else {
+                    // Lazy Open: hanya membaca Central Directory header ZIP tanpa mengekstrak isi
                     if (index == null) {
-                        ZipFile(zip).use { z -> index = Collections.list(z.entries()) }
+                        ZipFile(zip).use { z ->
+                            val list = ArrayList<ZipNode>()
+                            val en = z.entries()
+                            while (en.hasMoreElements()) {
+                                val e = en.nextElement()
+                                list += ZipNode(
+                                    name = e.name,
+                                    size = e.size,
+                                    compressedSize = e.compressedSize,
+                                    time = e.time,
+                                    isDir = e.isDirectory,
+                                    method = e.method,
+                                )
+                            }
+                            index = list
+                        }
                     }
                     val map = LinkedHashMap<String, FileItem>()
                     for (e in index.orEmpty()) {
@@ -251,14 +344,15 @@ class Ops(app: Application) : AndroidViewModel(app) {
                         val s = rest.indexOf('/')
                         val name = if (s < 0) rest else rest.substring(0, s)
                         if (name.isEmpty()) continue
-                        val isDir = s >= 0
+                        val isDir = s >= 0 || e.isDir
                         val entryKey = prefix + name + if (isDir) "/" else ""
                         map[entryKey] = FileItem(
                             name = name,
                             entry = entryKey,
                             dir = isDir,
-                            size = e.size,
+                            size = if (isDir) 0L else e.size,
                             time = e.time,
+                            compressedSize = if (isDir) -1L else e.compressedSize,
                         )
                     }
                     out.addAll(map.values)
@@ -294,13 +388,22 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 val keys = out.mapTo(HashSet()) { it.key }
                 p.sel.retainAll(keys)
                 if (p.anchor !in keys) p.anchor = null
+                val hl = pendingHighlight
+                if (hl != null && hl.paneIdx == idx) {
+                    pendingHighlight = null
+                    _ui.update { it.copy(highlightTarget = hl) }
+                }
                 emit()
                 if (err != null) toast("Gagal membaca: $err")
             }
         }
     }
 
-    private fun go(idx: Int) {
+    fun clearHighlight() {
+        _ui.update { it.copy(highlightTarget = null) }
+    }
+
+    private fun go(idx: Int, record: Boolean = true) {
         val p = panes[idx]
         val cur = Loc(p.dir, p.zip, p.prefix)
         if (p.last != cur) {
@@ -312,6 +415,13 @@ class Ops(app: Application) : AndroidViewModel(app) {
         p.sel.clear()
         p.anchor = null
         activeIdx = idx
+        if (record) {
+            if (p.zip != null && p.prefix.isEmpty()) {
+                recordHistory(HistoryEntry(HistoryKind.ARCHIVE, p.zip!!.name, p.zip!!.path))
+            } else if (p.zip == null) {
+                recordHistory(HistoryEntry(HistoryKind.FOLDER, p.dir.name.ifEmpty { "/" }, p.dir.path))
+            }
+        }
         emit()
         load(idx)
     }
@@ -346,9 +456,13 @@ class Ops(app: Application) : AndroidViewModel(app) {
         val p = panes[idx]
         if (p.sel.isNotEmpty()) {
             val k = item.key
-            if (!p.sel.remove(k)) p.sel.add(k)
-            else if (k == p.anchor) p.anchor = null
-            emit()
+            if (k in p.sel) {
+                openActionSheetForPane(idx)
+            } else {
+                p.sel.add(k)
+                p.anchor = k
+                emit()
+            }
             return
         }
         openItem(idx, item)
@@ -408,9 +522,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
         } else {
             val parent = p.dir.parentFile
-            if (parent != null && parent.canRead()) p.dir = parent
+            if (parent != null && (parent.canRead() || saf.resolveDocument(parent) != null)) p.dir = parent
         }
-        go(idx)
+        go(idx, record = false)
     }
 
     fun selectAll(idx: Int = activeIdx) {
@@ -435,13 +549,24 @@ class Ops(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(modal = ActiveModal.ActionSheet(idx, list)) }
     }
 
+    fun selectAllForSheet(idx: Int = activeIdx) {
+        val p = panes[idx]
+        if (p.items.isEmpty()) return
+        activeIdx = idx
+        p.sel.clear()
+        p.items.forEach { p.sel.add(it.key) }
+        p.anchor = null
+        emit()
+        _ui.update { it.copy(modal = ActiveModal.ActionSheet(idx, p.items.toList())) }
+    }
+
     fun quickTransferSelected(idx: Int = activeIdx, move: Boolean) {
         val p = panes[idx]
         val list = p.items.filter { it.key in p.sel }
         if (list.isEmpty()) return
         if (p.zip != null) {
             if (move) {
-                toast("Isi ZIP hanya bisa diekstrak/disalin")
+                toast("Gunakan Ekstrak atau Hapus dari menu arsip")
                 return
             }
             extractFromZip(idx, list)
@@ -454,7 +579,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun quickDeleteSelected(idx: Int = activeIdx) {
         val p = panes[idx]
         if (p.zip != null) {
-            toast("Isi ZIP hanya bisa dibaca")
+            val list = p.items.filter { it.key in p.sel }
+            if (list.isNotEmpty()) promptDeleteFromZip(idx, list)
             return
         }
         val files = p.items.filter { it.key in p.sel }.mapNotNull { it.file }
@@ -470,11 +596,26 @@ class Ops(app: Application) : AndroidViewModel(app) {
         dst.zip = src.zip
         dst.prefix = src.prefix
         dst.index = src.index
-        go(dstIdx)
+        go(dstIdx, record = false)
         selectPane(srcIdx)
     }
 
     private fun browseZip(idx: Int, f: File) {
+        if (!f.canRead() && saf.resolveDocument(f) != null) {
+            val cached = File(ctx.cacheDir, "open/saf_zip_${f.name}")
+            runJob("Membuka ${f.name}") {
+                cached.parentFile?.mkdirs()
+                saf.openInput(f).use { inp -> writeStream(inp, cached) }
+                withContext(Dispatchers.Main) {
+                    val p = panes[idx]
+                    p.zip = cached
+                    p.prefix = ""
+                    p.index = null
+                    go(idx)
+                }
+            }
+            return
+        }
         val p = panes[idx]
         p.zip = f
         p.prefix = ""
@@ -501,14 +642,16 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
         } else if (it.dir) {
             p.prefix = it.entry
-            go(idx)
+            go(idx, record = false)
         } else {
+            // Klik satu kali pada file di dalam ZIP/APK: ekstrak hanya file tersebut ke cache temp lalu buka
             val zip = p.zip ?: return
             val out = File(ctx.cacheDir, "open/${System.currentTimeMillis()}/${it.name}")
             runJob("Membuka ${it.name}") {
                 out.parentFile?.mkdirs()
                 ZipFile(zip).use { z ->
-                    z.getInputStream(z.getEntry(it.entry)).use { inp -> writeStream(inp, out) }
+                    val ze = z.getEntry(it.entry) ?: throw IOException("Entry tidak ditemukan")
+                    z.getInputStream(ze).use { inp -> writeStream(inp, out) }
                 }
                 withContext(Dispatchers.Main) { openFile(out) }
             }
@@ -516,7 +659,20 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun openFile(f: File) {
+        if (!f.canRead() && saf.resolveDocument(f) != null) {
+            val out = File(ctx.cacheDir, "open/${System.currentTimeMillis()}/${f.name}")
+            runJob("Menyiapkan ${f.name}") {
+                out.parentFile?.mkdirs()
+                saf.openInput(f).use { inp -> writeStream(inp, out) }
+                withContext(Dispatchers.Main) { launchInternalOrExternal(out) }
+            }
+            return
+        }
         rememberRecent(f)
+        launchInternalOrExternal(f)
+    }
+
+    private fun launchInternalOrExternal(f: File) {
         val n = f.name.lowercase()
         when {
             n.matches(Regex(Vid.EXT)) -> onOpenVideo?.invoke(f)
@@ -542,7 +698,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun showCreateMenu() {
         val p = panes[activeIdx]
         if (p.zip != null) {
-            toast("Isi ZIP hanya bisa dibaca")
+            toast("Gunakan tombol + dari folder untuk menyalin masuk ke ZIP")
             return
         }
         _ui.update { it.copy(modal = ActiveModal.CreateMenu(p.dir)) }
@@ -555,8 +711,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
         try {
             val f = File(dir, name)
-            val ok = name.isNotEmpty() && if (isFolder) f.mkdir() else f.createNewFile()
-            if (!ok) toast("Gagal membuat")
+            val ok = name.isNotEmpty() && if (isFolder) saf.mkdir(f) else saf.createNewFile(f)
+            if (!ok) toast("Gagal membuat — periksa izin folder")
         } catch (e: IOException) {
             toast(e.message ?: "Gagal membuat")
         }
@@ -602,29 +758,34 @@ class Ops(app: Application) : AndroidViewModel(app) {
         marks.add(p.dir.path)
         prefs.edit().putStringSet("marks", marks).apply()
         dismissModal()
+        emit()
         toast("Tersimpan di bookmark")
     }
 
     fun openPlaces() {
-        val vols = LinkedHashSet<String>()
-        for (f in ctx.getExternalFilesDirs(null)) {
-            if (f == null) continue
-            val i = f.path.indexOf("/Android/data")
-            if (i > 0) vols.add(f.path.substring(0, i))
-        }
-        if (File("/").canRead()) vols.add("/")
+        val vols = saf.listVolumes().map { it.path }
         val marks = bookmarks().toList()
-        _ui.update { it.copy(modal = ActiveModal.PlacesDialog(vols.toList(), marks)) }
+        _ui.update { it.copy(modal = ActiveModal.PlacesDialog(vols, marks)) }
     }
 
-    fun jumpTo(dir: File) {
-        val p = panes[activeIdx]
+    fun openVolume(vol: StorageVolumeInfo) {
+        val dir = File(vol.path)
+        if (!dir.canRead() && !vol.safGranted && vol.kind != VolumeKind.ROOT) {
+            toast("Pilih folder root ${vol.label} untuk memberi izin akses")
+            requestSafAccess(vol.path)
+            return
+        }
+        jumpTo(dir)
+    }
+
+    fun jumpTo(dir: File, paneIdx: Int = activeIdx) {
+        val p = panes[paneIdx]
         p.dir = dir
         p.zip = null
         p.index = null
         p.prefix = ""
         dismissModal()
-        go(activeIdx)
+        go(paneIdx)
     }
 
     fun removeBookmark(path: String) {
@@ -632,11 +793,90 @@ class Ops(app: Application) : AndroidViewModel(app) {
         if (marks.remove(path)) {
             prefs.edit().putStringSet("marks", marks).apply()
             toast("Bookmark dihapus")
-            openPlaces()
+            emit()
+            if (_ui.value.modal is ActiveModal.PlacesDialog) openPlaces()
         }
     }
 
     fun bookmarks(): MutableSet<String> = TreeSet(prefs.getStringSet("marks", emptySet()) ?: emptySet())
+
+    // ---------- History (Sejarah: folder, arsip, //SEARCH//) ----------
+    private fun loadHistory(): List<HistoryEntry> {
+        val raw = prefs.getString("hist_v2", "") ?: return emptyList()
+        return raw.lineSequence()
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                val parts = line.split("\t")
+                if (parts.size < 4) return@mapNotNull null
+                val kind = runCatching { HistoryKind.valueOf(parts[0]) }.getOrNull() ?: return@mapNotNull null
+                HistoryEntry(
+                    kind = kind,
+                    title = parts[1],
+                    path = parts[2],
+                    query = parts[3],
+                    timestamp = parts.getOrNull(4)?.toLongOrNull() ?: 0L,
+                )
+            }
+            .toList()
+    }
+
+    private fun recordHistory(entry: HistoryEntry) {
+        val list = loadHistory().toMutableList()
+        list.removeAll { it.kind == entry.kind && it.path == entry.path && it.query == entry.query }
+        list.add(0, entry)
+        val trimmed = list.take(60)
+        val serialized = trimmed.joinToString("\n") { e ->
+            listOf(
+                e.kind.name,
+                e.title.replace("\t", " ").replace("\n", " "),
+                e.path.replace("\t", " ").replace("\n", " "),
+                e.query.replace("\t", " ").replace("\n", " "),
+                e.timestamp.toString(),
+            ).joinToString("\t")
+        }
+        prefs.edit().putString("hist_v2", serialized).apply()
+        _ui.update { it.copy(history = trimmed) }
+    }
+
+    fun clearHistory() {
+        prefs.edit().remove("hist_v2").apply()
+        _ui.update { it.copy(history = emptyList()) }
+        toast("Sejarah dibersihkan")
+    }
+
+    fun openHistoryEntry(entry: HistoryEntry) {
+        when (entry.kind) {
+            HistoryKind.FOLDER -> {
+                val d = File(entry.path)
+                if (d.isDirectory || saf.resolveDocument(d) != null) jumpTo(d)
+                else toast("Folder tidak ditemukan")
+            }
+            HistoryKind.ARCHIVE -> {
+                val f = File(entry.path)
+                if (f.isFile) openZip(activeIdx, f)
+                else toast("Arsip tidak ditemukan")
+            }
+            HistoryKind.SEARCH -> {
+                val last = _ui.value.lastSearch
+                if (last != null && last.query.equals(entry.query, ignoreCase = true) && last.root.path == entry.path) {
+                    _ui.update { it.copy(modal = last) }
+                } else {
+                    val rootDir = File(entry.path).takeIf { it.exists() } ?: Environment.getExternalStorageDirectory()
+                    _ui.update {
+                        it.copy(
+                            modal = ActiveModal.SearchPrompt(
+                                dir = rootDir,
+                                storageRoot = Environment.getExternalStorageDirectory(),
+                                initialFilter = entry.query,
+                                isZip = false,
+                                defaultHidden = hidden,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     fun promptGlobalFilter() {
         _ui.update {
@@ -655,6 +895,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Fast Parallel Search, Fullscreen, Reopen & RGB Highlight ----------
     fun promptSearch() {
         val p = panes[activeIdx]
         _ui.update {
@@ -668,6 +909,24 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 ),
             )
         }
+    }
+
+    fun reopenLastSearch() {
+        val last = _ui.value.lastSearch ?: return
+        _ui.update { it.copy(modal = last) }
+    }
+
+    fun toggleSearchFullscreen() {
+        _ui.update { state ->
+            val modal = state.modal as? ActiveModal.SearchResults
+            val updatedLast = state.lastSearch?.let { it.copy(isFullscreen = !it.isFullscreen) }
+            val updatedModal = modal?.copy(isFullscreen = !modal.isFullscreen) ?: state.modal
+            state.copy(modal = updatedModal, lastSearch = updatedLast)
+        }
+    }
+
+    fun stopSearch() {
+        searchCancelFlag.set(true)
     }
 
     fun runSearch(
@@ -688,6 +947,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 load(activeIdx)
                 return
             }
+            recordHistory(HistoryEntry(HistoryKind.SEARCH, "//SEARCH//$q", zip.path, q))
             val matches = p.index.orEmpty()
                 .filter { it.name.lowercase().contains(q) }
                 .map { e ->
@@ -695,119 +955,182 @@ class Ops(app: Application) : AndroidViewModel(app) {
                         name = e.name,
                         entry = e.name,
                         file = zip,
-                        dir = e.isDirectory,
+                        dir = e.isDir,
                         size = e.size,
                         time = e.time,
+                        compressedSize = e.compressedSize,
                     )
                 }
+            val sr = ActiveModal.SearchResults(zip, q, matches, scanning = false, scannedDirs = 1)
+            _ui.update { it.copy(modal = sr, lastSearch = sr) }
             if (matches.isEmpty()) toast("Tidak ditemukan di arsip")
-            else _ui.update { it.copy(modal = ActiveModal.SearchResults(zip, q, matches, scanning = false, scannedDirs = 1)) }
             return
         }
         if (q.isEmpty()) return
 
-        cancelFlag.set(false)
-        _ui.update {
-            it.copy(modal = ActiveModal.SearchResults(root, q, emptyList(), scanning = true, scannedDirs = 0))
-        }
+        recordHistory(HistoryEntry(HistoryKind.SEARCH, "//SEARCH//$q", root.path, q))
+        searchJob?.cancel()
+        searchCancelFlag.set(false)
 
-        viewModelScope.launch(Dispatchers.IO) {
-            val found = mutableListOf<FileItem>()
-            val visited = HashSet<String>()
-            val queue = ArrayDeque<File>()
-            var scannedDirs = 0
-            var lastEmitMs = System.currentTimeMillis()
-            queue.addLast(root)
+        val initial = ActiveModal.SearchResults(root, q, emptyList(), scanning = true, scannedDirs = 0)
+        _ui.update { it.copy(modal = initial, lastSearch = initial) }
 
-            while (queue.isNotEmpty() && !cancelFlag.get()) {
-                val dir = queue.removeFirst()
-                val canon = try { dir.canonicalPath } catch (_: IOException) { dir.absolutePath }
-                if (!visited.add(canon)) continue
-                scannedDirs++
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val foundQueue = ConcurrentLinkedQueue<FileItem>()
+            val visited = ConcurrentHashMap.newKeySet<String>()
+            val channel = Channel<File>(Channel.UNLIMITED)
+            val pendingDirs = AtomicInteger(1)
+            val scannedDirs = AtomicInteger(0)
+            channel.trySend(root)
 
-                val fs = dir.listFiles() ?: continue
-                fs.sortBy { it.name.lowercase() }
-                for (f in fs) {
-                    if (cancelFlag.get()) break
-                    val n = f.name
-                    if (n == TRASH || (!includeHidden && n.startsWith("."))) continue
+            val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(4, 8)
 
-                    val isVirtualSys = f.path.startsWith("/proc") || f.path.startsWith("/sys") || f.path.startsWith("/dev")
-                    val nameMatch = n.lowercase().contains(q)
-                    val contentMatch = !nameMatch && searchContent && !isVirtualSys && f.isFile && hasText(f, q)
-                    if (nameMatch || contentMatch) {
-                        found += FileItem(
-                            name = n,
-                            file = f,
-                            dir = f.isDirectory,
-                            size = if (f.isDirectory) 0L else f.length(),
-                            time = f.lastModified(),
-                        )
-                    }
-
-                    if (searchZip && !isVirtualSys && f.isFile && isZip(n)) {
-                        try {
-                            ZipFile(f).use { z ->
-                                val entries = z.entries()
-                                while (entries.hasMoreElements() && !cancelFlag.get()) {
-                                    val e = entries.nextElement()
-                                    if (e.name.lowercase().contains(q)) {
-                                        found += FileItem(
-                                            name = "${f.name}/${e.name}",
-                                            entry = e.name,
-                                            file = f,
-                                            dir = e.isDirectory,
-                                            size = e.size,
-                                            time = e.time,
-                                        )
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-
-                    if (f.isDirectory) {
-                        queue.addLast(f)
-                    }
-
-                    val now = System.currentTimeMillis()
-                    if (now - lastEmitMs >= 160L) {
-                        lastEmitMs = now
-                        val snap = found.toList()
-                        val dirsCount = scannedDirs
-                        withContext(Dispatchers.Main) {
-                            if (_ui.value.modal is ActiveModal.SearchResults) {
-                                _ui.update { it.copy(modal = ActiveModal.SearchResults(root, q, snap, scanning = true, scannedDirs = dirsCount)) }
-                            }
+            // Batching / Throttling UI updater (every 150ms)
+            val tickerJob = launch {
+                while (isActive && !searchCancelFlag.get() && pendingDirs.get() > 0) {
+                    delay(150L)
+                    val snap = foundQueue.toList()
+                    val dirs = scannedDirs.get()
+                    withContext(Dispatchers.Main) {
+                        _ui.update { st ->
+                            val fs = st.lastSearch?.isFullscreen ?: false
+                            val next = ActiveModal.SearchResults(root, q, snap, scanning = true, scannedDirs = dirs, isFullscreen = fs)
+                            st.copy(
+                                lastSearch = next,
+                                modal = if (st.modal is ActiveModal.SearchResults) next else st.modal,
+                            )
                         }
                     }
                 }
             }
 
-            val finalList = found.toList()
-            val finalDirs = scannedDirs
-            withContext(Dispatchers.Main) {
-                if (_ui.value.modal is ActiveModal.SearchResults) {
-                    _ui.update {
-                        it.copy(modal = ActiveModal.SearchResults(root, q, finalList, scanning = false, scannedDirs = finalDirs))
+            val workers = List(workerCount) {
+                launch(Dispatchers.IO) {
+                    for (dir in channel) {
+                        if (searchCancelFlag.get()) {
+                            if (pendingDirs.decrementAndGet() <= 0) channel.close()
+                            continue
+                        }
+                        val canon = try { dir.canonicalPath } catch (_: IOException) { dir.absolutePath }
+                        if (visited.add(canon)) {
+                            scannedDirs.incrementAndGet()
+                            // File.list() jauh lebih ringan dibanding File.listFiles() sebelum alokasi File
+                            val names = dir.list()
+                            if (names != null) {
+                                for (n in names) {
+                                    if (searchCancelFlag.get()) break
+                                    if (n == TRASH || (!includeHidden && n.startsWith("."))) continue
+                                    val f = File(dir, n)
+                                    val isDir = f.isDirectory
+                                    val path = f.path
+                                    val isVirtualSys = path.startsWith("/proc") || path.startsWith("/sys") || path.startsWith("/dev")
+
+                                    val nameMatch = n.lowercase().contains(q)
+                                    val contentMatch = !nameMatch && searchContent && !isVirtualSys && !isDir && hasText(f, q)
+                                    if (nameMatch || contentMatch) {
+                                        foundQueue.add(
+                                            FileItem(
+                                                name = n,
+                                                file = f,
+                                                dir = isDir,
+                                                size = if (isDir) 0L else f.length(),
+                                                time = f.lastModified(),
+                                            ),
+                                        )
+                                    }
+
+                                    if (searchZip && !isVirtualSys && !isDir && isZip(n)) {
+                                        try {
+                                            ZipFile(f).use { z ->
+                                                val entries = z.entries()
+                                                while (entries.hasMoreElements() && !searchCancelFlag.get()) {
+                                                    val e = entries.nextElement()
+                                                    if (e.name.lowercase().contains(q)) {
+                                                        foundQueue.add(
+                                                            FileItem(
+                                                                name = "${f.name}/${e.name}",
+                                                                entry = e.name,
+                                                                file = f,
+                                                                dir = e.isDirectory,
+                                                                size = e.size,
+                                                                time = e.time,
+                                                                compressedSize = e.compressedSize,
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+
+                                    if (isDir) {
+                                        pendingDirs.incrementAndGet()
+                                        channel.trySend(f)
+                                    }
+                                }
+                            }
+                        }
+                        if (pendingDirs.decrementAndGet() <= 0) {
+                            channel.close()
+                        }
                     }
+                }
+            }
+
+            workers.forEach { it.join() }
+            tickerJob.cancel()
+
+            val finalList = foundQueue.toList().sortedWith(compareBy<FileItem> { !it.dir }.thenBy { it.name.lowercase() })
+            val finalDirs = scannedDirs.get()
+            withContext(Dispatchers.Main) {
+                _ui.update { st ->
+                    val fs = st.lastSearch?.isFullscreen ?: false
+                    val doneState = ActiveModal.SearchResults(root, q, finalList, scanning = false, scannedDirs = finalDirs, isFullscreen = fs)
+                    st.copy(
+                        lastSearch = doneState,
+                        modal = if (st.modal is ActiveModal.SearchResults) doneState else st.modal,
+                    )
                 }
                 if (finalList.isEmpty()) toast("Tidak ditemukan")
             }
         }
     }
 
-    fun openSearchHit(item: FileItem) {
+    /**
+     * Klik item hasil pencarian: tutup dialog, panel aktif langsung pindah ke folder induknya,
+     * daftar scroll ke item tersebut, dan nyalakan sorotan kedip RGB 3-4 detik.
+     */
+    fun revealSearchHit(item: FileItem) {
+        dismissModal()
+        val paneIdx = activeIdx
+        val p = panes[paneIdx]
         if (item.entry.isNotEmpty() && item.file != null) {
-            val p = panes[activeIdx]
             p.dir = item.file.parentFile ?: p.dir
             p.zip = item.file
             p.index = null
-            val slash = item.entry.lastIndexOf('/', item.entry.length - if (item.dir) 2 else 1)
-            p.prefix = if (slash >= 0) item.entry.substring(0, slash + 1) else ""
-            dismissModal()
-            go(activeIdx)
+            val trimmed = item.entry.trimEnd('/')
+            val slash = trimmed.lastIndexOf('/')
+            val parentPrefix = if (slash >= 0) trimmed.substring(0, slash + 1) else ""
+            p.prefix = parentPrefix
+            val targetKey = item.entry
+            pendingHighlight = HighlightTarget(paneIdx, targetKey, System.currentTimeMillis())
+            go(paneIdx)
+            return
+        }
+        val f = item.file ?: return
+        val parent = f.parentFile ?: f
+        p.dir = parent
+        p.zip = null
+        p.index = null
+        p.prefix = ""
+        pendingHighlight = HighlightTarget(paneIdx, f.path, System.currentTimeMillis())
+        go(paneIdx)
+    }
+
+    fun openSearchHitDirect(item: FileItem) {
+        if (item.entry.isNotEmpty() && item.file != null) {
+            revealSearchHit(item)
             return
         }
         val f = item.file ?: return
@@ -818,19 +1141,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun jumpToSearchHitParent(item: FileItem) {
-        if (item.entry.isNotEmpty() && item.file != null) {
-            openSearchHit(item)
-            return
-        }
-        item.file?.parentFile?.let { jumpTo(it) }
-    }
-
     private fun hasText(f: File, q: String): Boolean {
         if (f.length() > 1048576 || !f.name.lowercase().matches(SEARCH_EXT)) return false
         return try {
             BufferedReader(InputStreamReader(FileInputStream(f), Charsets.UTF_8)).use { reader ->
-                while (!cancelFlag.get()) {
+                while (!searchCancelFlag.get()) {
                     val line = reader.readLine() ?: break
                     if (line.lowercase().contains(q)) return true
                 }
@@ -841,7 +1156,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- Actions on selected items ----------
+    // ---------- Actions on selected items & Full ZIP context menu ----------
     fun extractFromZip(paneIdx: Int, items: List<FileItem>) {
         val zip = panes[paneIdx].zip ?: return
         val target = panes[1 - paneIdx].dir
@@ -852,10 +1167,218 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun copyOrMove(paneIdx: Int, files: List<File>, move: Boolean) {
-        val target = panes[1 - paneIdx].dir
+    fun openZipEntryExternal(paneIdx: Int, item: FileItem, internalViewer: Boolean) {
+        val zip = panes[paneIdx].zip ?: return
         dismissModal()
         clearSelection(paneIdx)
+        val out = File(ctx.cacheDir, "open/${System.currentTimeMillis()}/${item.name}")
+        runJob("Menyiapkan ${item.name}") {
+            out.parentFile?.mkdirs()
+            ZipFile(zip).use { z ->
+                val ze = z.getEntry(item.entry) ?: throw IOException("Entry tidak ditemukan")
+                z.getInputStream(ze).use { inp -> writeStream(inp, out) }
+            }
+            withContext(Dispatchers.Main) {
+                if (internalViewer) openFile(out) else viewExternal(out)
+            }
+        }
+    }
+
+    fun promptDeleteFromZip(paneIdx: Int, items: List<FileItem>) {
+        clearSelection(paneIdx)
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.ConfirmDialog(
+                    title = "Hapus dari arsip?",
+                    message = "Hapus ${items.size} item dari ${panes[paneIdx].zip?.name ?: "ZIP"}?",
+                    confirmLabel = "Hapus",
+                ) { deleteFromZip(paneIdx, items) },
+            )
+        }
+    }
+
+    fun deleteFromZip(paneIdx: Int, items: List<FileItem>) {
+        val zip = panes[paneIdx].zip ?: return
+        val targets = items.map { it.entry }
+        dismissModal()
+        clearSelection(paneIdx)
+        runJob("Memperbarui arsip") {
+            rewriteZip(zip) { entryName ->
+                val remove = targets.any { t ->
+                    if (t.endsWith("/")) entryName.startsWith(t) else entryName == t
+                }
+                if (remove) null else entryName
+            }
+            panes[paneIdx].index = null
+        }
+    }
+
+    fun promptRenameZipEntry(paneIdx: Int, item: FileItem) {
+        val zip = panes[paneIdx].zip ?: return
+        val p = panes[paneIdx]
+        clearSelection(paneIdx)
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.InputPrompt("Ganti nama di arsip", item.name, "Nama baru") { newName ->
+                    if (newName.isEmpty() || newName.contains("/")) {
+                        toast("Nama tidak valid")
+                        return@InputPrompt
+                    }
+                    val oldEntry = item.entry
+                    val newEntry = p.prefix + newName + if (item.dir) "/" else ""
+                    if (oldEntry == newEntry) return@InputPrompt
+                    runJob("Mengubah nama di arsip") {
+                        rewriteZip(zip) { entryName ->
+                            when {
+                                item.dir && entryName.startsWith(oldEntry) -> newEntry + entryName.removePrefix(oldEntry)
+                                !item.dir && entryName == oldEntry -> newEntry
+                                else -> entryName
+                            }
+                        }
+                        panes[paneIdx].index = null
+                    }
+                },
+            )
+        }
+    }
+
+    fun computeZipProperties(paneIdx: Int, items: List<FileItem>) {
+        val p = panes[paneIdx]
+        val zip = p.zip ?: return
+        dismissModal()
+        clearSelection(paneIdx)
+        val index = p.index.orEmpty()
+        var totalSize = 0L
+        var totalComp = 0L
+        var count = 0
+        var methodName = "-"
+        for (it in items) {
+            if (it.dir) {
+                for (n in index) {
+                    if (n.name.startsWith(it.entry) && !n.isDir) {
+                        totalSize += maxOf(0L, n.size)
+                        totalComp += maxOf(0L, n.compressedSize)
+                        count++
+                    }
+                }
+            } else {
+                val node = index.firstOrNull { n -> n.name == it.entry }
+                totalSize += maxOf(0L, node?.size ?: it.size)
+                totalComp += maxOf(0L, node?.compressedSize ?: it.compressedSize)
+                count++
+                methodName = when (node?.method) {
+                    ZipEntry.STORED -> "Stored (0%)"
+                    ZipEntry.DEFLATED -> "Deflated"
+                    else -> "ZIP"
+                }
+            }
+        }
+        val ratio = if (totalSize > 0L) (((totalSize - totalComp) * 100.0) / totalSize).coerceAtLeast(0.0) else 0.0
+        val body = buildString {
+            append("Arsip: ${zip.name}\n")
+            append("Entry: ${if (items.size == 1) items[0].entry else "${items.size} dipilih"}\n")
+            append("Berkas: $count item\n")
+            append("Ukuran Asli: ${Formatter.formatShortFileSize(ctx, totalSize)} ($totalSize B)\n")
+            append("Terkompresi: ${Formatter.formatShortFileSize(ctx, totalComp)} ($totalComp B)\n")
+            append("Rasio Hemat: ${"%.1f".format(ratio)}%\n")
+            append("Metode: $methodName")
+        }
+        _ui.update { it.copy(modal = ActiveModal.Properties("Detail Arsip", body)) }
+    }
+
+    private fun rewriteZip(zip: File, mapper: (String) -> String?) {
+        val tmp = File(ctx.cacheDir, "zip_tmp_${System.currentTimeMillis()}.zip")
+        var ok = false
+        try {
+            ZipFile(zip).use { srcZip ->
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { zos ->
+                    val buf = ByteArray(65536)
+                    val entries = srcZip.entries()
+                    while (entries.hasMoreElements()) {
+                        if (cancelFlag.get()) throw IOException("Dibatalkan")
+                        val e = entries.nextElement()
+                        val mappedName = mapper(e.name) ?: continue
+                        val newEntry = ZipEntry(mappedName).apply { time = e.time }
+                        zos.putNextEntry(newEntry)
+                        if (!e.isDirectory) {
+                            srcZip.getInputStream(e).use { inp ->
+                                while (true) {
+                                    val n = inp.read(buf)
+                                    if (n <= 0) break
+                                    if (cancelFlag.get()) throw IOException("Dibatalkan")
+                                    zos.write(buf, 0, n)
+                                }
+                            }
+                        }
+                        zos.closeEntry()
+                    }
+                    ok = true
+                }
+            }
+            if (ok) {
+                saf.openOutput(zip).use { out ->
+                    FileInputStream(tmp).use { inp -> inp.copyTo(out) }
+                }
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    private fun addFilesToZip(zip: File, prefix: String, files: List<File>, move: Boolean) {
+        val tmp = File(ctx.cacheDir, "zip_add_${System.currentTimeMillis()}.zip")
+        val addedNames = files.map { prefix + it.name + if (it.isDirectory) "/" else "" }
+        var ok = false
+        try {
+            ZipFile(zip).use { srcZip ->
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { zos ->
+                    val buf = ByteArray(65536)
+                    val entries = srcZip.entries()
+                    while (entries.hasMoreElements()) {
+                        if (cancelFlag.get()) throw IOException("Dibatalkan")
+                        val e = entries.nextElement()
+                        val conflict = addedNames.any { a -> if (a.endsWith("/")) e.name.startsWith(a) else e.name == a }
+                        if (conflict) continue
+                        zos.putNextEntry(ZipEntry(e.name).apply { time = e.time })
+                        if (!e.isDirectory) {
+                            srcZip.getInputStream(e).use { inp ->
+                                while (true) {
+                                    val n = inp.read(buf)
+                                    if (n <= 0) break
+                                    zos.write(buf, 0, n)
+                                }
+                            }
+                        }
+                        zos.closeEntry()
+                    }
+                    for (f in files) addToZip(zos, f, prefix + f.name)
+                    ok = true
+                }
+            }
+            if (ok) {
+                saf.openOutput(zip).use { out ->
+                    FileInputStream(tmp).use { inp -> inp.copyTo(out) }
+                }
+                if (move) for (f in files) removeRecursive(f)
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    fun copyOrMove(paneIdx: Int, files: List<File>, move: Boolean) {
+        val dstPane = panes[1 - paneIdx]
+        dismissModal()
+        clearSelection(paneIdx)
+        if (dstPane.zip != null) {
+            val zip = dstPane.zip!!
+            runJob(if (move) "Memindahkan ke arsip" else "Menambah ke arsip") {
+                addFilesToZip(zip, dstPane.prefix, files, move)
+                dstPane.index = null
+            }
+            return
+        }
+        val target = dstPane.dir
         runJob(if (move) "Memindahkan" else "Menyalin") {
             for (src in files) {
                 if (cancelFlag.get()) break
@@ -864,7 +1387,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 val out = unique(File(target, src.name))
                 if (move && src.renameTo(out)) continue
                 copyRecursive(src, out)
-                if (move) remove(src)
+                if (move) removeRecursive(src)
             }
         }
     }
@@ -886,7 +1409,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     modal = ActiveModal.InputPrompt("Ganti nama", f.name, "Nama baru") { name ->
                         val to = File(f.parentFile, name)
-                        if (name.isEmpty() || to.exists() || !f.renameTo(to)) toast("Gagal, nama mungkin sudah ada")
+                        if (name.isEmpty() || to.exists() || !saf.rename(f, to)) toast("Gagal, nama mungkin sudah ada atau butuh izin")
                         refresh()
                     },
                 )
@@ -916,7 +1439,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             if (find.isNotEmpty()) base = base.replace(find, replace)
             val name = prefix + base + suffix + (if (no < 0) "" else "_${no++}") + end
             val to = File(f.parentFile, name)
-            if (name != n && (to.exists() || !f.renameTo(to))) fail++
+            if (name != n && (to.exists() || !saf.rename(f, to))) fail++
         }
         dismissModal()
         if (fail > 0) toast("$fail item gagal (nama bentrok)")
@@ -932,12 +1455,12 @@ class Ops(app: Application) : AndroidViewModel(app) {
             val out = unique(File(target, (if (files.size == 1) files[0].name else "arsip") + ".zip"))
             var done = false
             try {
-                ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { z ->
+                ZipOutputStream(BufferedOutputStream(saf.openOutput(out))).use { z ->
                     for (s in files) addToZip(z, s, s.name)
                     done = true
                 }
             } finally {
-                if (!done) out.delete()
+                if (!done) saf.delete(out)
             }
         }
     }
@@ -974,7 +1497,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 sb.append("${f.path}\n${f.length()} byte\n${java.util.Date(f.lastModified())}")
                 for (algo in listOf("MD5", "SHA-256")) {
                     val md = MessageDigest.getInstance(algo)
-                    FileInputStream(f).use { inp ->
+                    saf.openInput(f).use { inp ->
                         val buf = ByteArray(65536)
                         while (true) {
                             val n = inp.read(buf)
@@ -1017,11 +1540,12 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun addBookmarks(paneIdx: Int, files: List<File>) {
         val marks = bookmarks()
-        for (x in files) if (x.isDirectory) marks.add(x.path)
+        for (x in files) marks.add(x.path)
         prefs.edit().putStringSet("marks", marks).apply()
         dismissModal()
         clearSelection(paneIdx)
-        toast("Folder tersimpan di bookmark")
+        emit()
+        toast("Tersimpan di bookmark")
     }
 
     // ---------- Delete & Trash ----------
@@ -1042,7 +1566,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             var fail = 0
             for (f in files) {
                 if (cancelFlag.get()) break
-                if (!remove(f)) fail++
+                if (!removeRecursive(f)) fail++
             }
             if (fail > 0) throw IOException("$fail item gagal dihapus")
         }
@@ -1114,7 +1638,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             val to = File(entry.origin)
             to.parentFile?.mkdirs()
             if (!entry.data.renameTo(unique(to))) throw IOException("Gagal memulihkan")
-            remove(entry.slot)
+            removeRecursive(entry.slot)
         }
     }
 
@@ -1247,7 +1771,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private fun writeStream(inp: InputStream, out: File) {
         var done = false
         try {
-            FileOutputStream(out).use { os ->
+            saf.openOutput(out).use { os ->
                 val buf = ByteArray(65536)
                 while (true) {
                     val n = inp.read(buf)
@@ -1258,17 +1782,35 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 done = true
             }
         } finally {
-            if (!done) out.delete()
+            if (!done) saf.delete(out)
         }
+    }
+
+    private fun removeRecursive(f: File): Boolean {
+        val fs = f.listFiles()
+        if (fs != null && f.absolutePath == canonical(f)) {
+            for (c in fs) removeRecursive(c)
+        } else if (fs == null) {
+            saf.resolveDocument(f)?.let { return it.delete() }
+        }
+        return saf.delete(f)
     }
 
     private fun copyRecursive(src: File, out: File) {
         if (src.isDirectory) {
             val fs = src.listFiles()
-            if (fs == null || !(out.mkdirs() || out.isDirectory)) throw IOException("Tidak bisa menyalin ${src.name}")
-            for (f in fs) copyRecursive(f, File(out, f.name))
+            if (!(saf.mkdir(out) || out.isDirectory)) throw IOException("Tidak bisa membuat ${out.name}")
+            if (fs != null) {
+                for (f in fs) copyRecursive(f, File(out, f.name))
+            } else {
+                val safItems = saf.listViaSaf(src, true) ?: throw IOException("Tidak bisa membaca ${src.name}")
+                for (item in safItems) {
+                    val child = item.file ?: continue
+                    copyRecursive(child, File(out, child.name))
+                }
+            }
         } else {
-            FileInputStream(src).use { inp -> writeStream(inp, out) }
+            saf.openInput(src).use { inp -> writeStream(inp, out) }
         }
     }
 
@@ -1290,9 +1832,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 if (if (single) n != base else !n.startsWith(base)) continue
                 val f = if (single) out else File(out, n.substring(base.length))
                 if (!single && !inside(f, out)) throw IOException("ZIP berbahaya: path keluar folder")
-                if (e.isDirectory) f.mkdirs()
+                if (e.isDirectory) saf.mkdir(f)
                 else {
-                    f.parentFile?.mkdirs()
+                    f.parentFile?.let { if (!it.exists()) saf.mkdir(it) }
                     z.getInputStream(e).use { inp -> writeStream(inp, f) }
                 }
             }
@@ -1307,7 +1849,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             for (c in fs) addToZip(z, c, "$name/${c.name}")
         } else {
             z.putNextEntry(ZipEntry(name))
-            FileInputStream(f).use { inp ->
+            saf.openInput(f).use { inp ->
                 val buf = ByteArray(65536)
                 while (true) {
                     val n = inp.read(buf)

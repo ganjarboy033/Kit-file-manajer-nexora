@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,19 +26,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.East
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.History
@@ -44,12 +48,14 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.SavedSearch
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Unarchive
@@ -85,6 +91,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.loaders.NxLoader
 import com.nexfm.ui.theme.Nx
@@ -149,8 +156,18 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
     val t = Nx.tokens
     val ctx = LocalContext.current
 
-    Dialog(onDismissRequest = { ops.dismissModal() }) {
-        GlassSurface(Modifier.fillMaxWidth().heightIn(max = 580.dp), strong = true) {
+    val isFullSearch = (modal as? ActiveModal.SearchResults)?.isFullscreen == true
+
+    Dialog(
+        onDismissRequest = { ops.dismissModal() },
+        properties = DialogProperties(usePlatformDefaultWidth = !isFullSearch),
+    ) {
+        val surfaceMod = if (isFullSearch) {
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(8.dp)
+        } else {
+            Modifier.fillMaxWidth().heightIn(max = 580.dp)
+        }
+        GlassSurface(surfaceMod, strong = true) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (modal) {
                     ActiveModal.None -> Unit
@@ -164,7 +181,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                         val targetLabel = if (toRight) "Kanan" else "Kiri"
                         val dirSubtitle = if (toRight) "Panel Kiri → Panel Kanan" else "Panel Kanan ← Panel Kiri"
 
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 if (one) first.name else "${items.size} item dipilih",
                                 color = t.palette.text,
@@ -173,27 +190,100 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(dirSubtitle, color = t.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                (if (pane.zip != null) "Arsip ZIP · " else "") + dirSubtitle,
+                                color = t.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (pane.items.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (pane.sel.size < pane.items.size) {
+                                        GlassSurface(
+                                            Modifier.weight(1f).heightIn(min = 48.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            onClick = { ops.selectAllForSheet(modal.paneIdx) },
+                                        ) {
+                                            Row(
+                                                Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.SelectAll, contentDescription = null, tint = t.accent, modifier = Modifier.size(16.dp))
+                                                Text("Pilih semua (${pane.items.size})", color = t.palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                    if (pane.sel.isNotEmpty()) {
+                                        GlassSurface(
+                                            Modifier.weight(1f).heightIn(min = 48.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            onClick = {
+                                                ops.clearSelection(modal.paneIdx)
+                                                ops.dismissModal()
+                                            },
+                                        ) {
+                                            Row(
+                                                Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.Close, contentDescription = null, tint = t.palette.muted, modifier = Modifier.size(16.dp))
+                                                Text("Batal pilih", color = t.palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         if (pane.zip != null) {
-                            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), onClick = {
-                                ops.extractFromZip(modal.paneIdx, items)
-                            }) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    OpposingActionIcon(Icons.Rounded.Unarchive, toRight = toRight, tint = t.accent, iconSize = 20.dp)
-                                    Text("Ekstrak ke Panel $targetLabel", color = t.palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            val zipActions: List<Triple<ImageVector, String, () -> Unit>> = buildList {
+                                add(Triple(Icons.Rounded.Unarchive, "Ekstrak ke $targetLabel") { ops.extractFromZip(modal.paneIdx, items) })
+                                add(Triple(Icons.Rounded.ContentCopy, "Salin ke $targetLabel") { ops.extractFromZip(modal.paneIdx, items) })
+                                if (one) {
+                                    add(Triple(Icons.Rounded.DriveFileRenameOutline, "Ganti nama") { ops.promptRenameZipEntry(modal.paneIdx, first) })
+                                }
+                                add(Triple(Icons.Rounded.DeleteOutline, "Hapus dari arsip") { ops.promptDeleteFromZip(modal.paneIdx, items) })
+                                if (one && !first.dir) {
+                                    add(Triple(Icons.Rounded.Info, "Buka internal") { ops.openZipEntryExternal(modal.paneIdx, first, internalViewer = true) })
+                                    add(Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Buka dengan…") { ops.openZipEntryExternal(modal.paneIdx, first, internalViewer = false) })
+                                }
+                                add(Triple(Icons.Rounded.Info, "Ukuran & Properti") { ops.computeZipProperties(modal.paneIdx, items) })
+                            }
+                            LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(zipActions.chunked(2)) { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { (ic, lbl, act) ->
+                                            val directional = ic == Icons.Rounded.Unarchive || ic == Icons.Rounded.ContentCopy
+                                            GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(14.dp), onClick = act) {
+                                                Row(
+                                                    Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    if (directional) {
+                                                        OpposingActionIcon(ic, toRight = toRight, tint = t.accent, iconSize = 18.dp)
+                                                    } else {
+                                                        Icon(ic, contentDescription = null, tint = t.accent, modifier = Modifier.size(18.dp))
+                                                    }
+                                                    Text(lbl, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         } else {
                             val files = items.mapNotNull { it.file }
+                            val oppHasZip = ui.panes[1 - modal.paneIdx].zip != null
+                            val copyLbl = if (oppHasZip) "Tambah ke ZIP" else "Salin ke $targetLabel"
+                            val moveLbl = if (oppHasZip) "Pindah ke ZIP" else "Pindah ke $targetLabel"
+
                             val transferActions = listOf(
-                                Triple(Icons.Rounded.ContentCopy, false, "Salin ke $targetLabel") to { ops.copyOrMove(modal.paneIdx, files, false) },
-                                Triple(Icons.AutoMirrored.Rounded.DriveFileMove, true, "Pindah ke $targetLabel") to { ops.copyOrMove(modal.paneIdx, files, true) },
+                                Triple(Icons.Rounded.ContentCopy, false, copyLbl) to { ops.copyOrMove(modal.paneIdx, files, false) },
+                                Triple(Icons.AutoMirrored.Rounded.DriveFileMove, true, moveLbl) to { ops.copyOrMove(modal.paneIdx, files, true) },
                                 Triple(Icons.Rounded.Link, false, "Tautan ke $targetLabel") to { ops.createSymlinks(modal.paneIdx, files) },
                                 Triple(Icons.Rounded.Archive, false, "Kompres ke $targetLabel") to { ops.compressFiles(modal.paneIdx, files) },
                             )
@@ -207,7 +297,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                     else ops.toast("Hanya untuk satu file ZIP/APK/JAR")
                                 },
                                 Triple(Icons.Rounded.BookmarkAdd, "Bookmark") { ops.addBookmarks(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.OpenInNew, "Buka dengan…") {
+                                Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Buka dengan…") {
                                     if (one && !first.dir) {
                                         ops.clearSelection(modal.paneIdx)
                                         ops.viewExternal(first.file!!)
@@ -259,19 +349,19 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                         ModalTitle(modal.file.name)
                         ModalRow(Icons.Rounded.Android, "Info APK") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
                         ModalRow(Icons.Rounded.Unarchive, "Lihat isi arsip") { ops.dismissModal(); ops.openZip(modal.paneIdx, modal.file) }
-                        ModalRow(Icons.Rounded.OpenInNew, "Pasang APK") { ops.dismissModal(); ops.viewExternal(modal.file) }
+                        ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Pasang APK") { ops.dismissModal(); ops.viewExternal(modal.file) }
                     }
 
                     is ActiveModal.ScriptChoice -> {
                         ModalTitle(modal.file.name)
                         ModalRow(Icons.Rounded.DriveFileRenameOutline, "Edit skrip") { ops.dismissModal(); ops.onOpenEditor?.invoke(modal.file) }
-                        ModalRow(Icons.Rounded.OpenInNew, "Jalankan skrip") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
+                        ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Jalankan skrip") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
                     }
 
                     is ActiveModal.OpenWithChoice -> {
                         ModalTitle(modal.file.name)
                         ModalRow(Icons.Rounded.DriveFileRenameOutline, "Editor teks") { ops.dismissModal(); ops.onOpenEditor?.invoke(modal.file) }
-                        ModalRow(Icons.Rounded.OpenInNew, "Penampil internal") { ops.dismissModal(); ops.openFile(modal.file) }
+                        ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Penampil internal") { ops.dismissModal(); ops.openFile(modal.file) }
                         ModalRow(Icons.Rounded.Share, "Aplikasi lain") { ops.dismissModal(); ops.viewExternal(modal.file) }
                     }
 
@@ -371,8 +461,40 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                     }
 
                     ActiveModal.MainMenu -> {
+                        val activePane = ui.panes[ui.activePane]
+                        val selCount = activePane.sel.size
                         ModalTitle("Menu NexFM")
                         LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (selCount > 0) {
+                                item {
+                                    ModalRow(Icons.Rounded.DoneAll, "Aksi $selCount item terpilih") {
+                                        ops.openActionSheetForPane(ui.activePane)
+                                    }
+                                }
+                                item {
+                                    ModalRow(Icons.Rounded.Close, "Batal pilih ($selCount)") {
+                                        ops.dismissModal()
+                                        ops.clearSelection(ui.activePane)
+                                    }
+                                }
+                            }
+                            item {
+                                ModalRow(
+                                    Icons.Rounded.SelectAll,
+                                    if (selCount == activePane.items.size && activePane.items.isNotEmpty()) "Batal pilih semua" else "Pilih semua di panel ini",
+                                ) {
+                                    ops.dismissModal()
+                                    ops.selectAll(ui.activePane)
+                                }
+                            }
+                            ui.lastSearch?.let { last ->
+                                item {
+                                    ModalRow(
+                                        Icons.Rounded.SavedSearch,
+                                        "Hasil Pencarian (${last.hits.size})" + if (last.scanning) " · Memindai…" else "",
+                                    ) { ops.reopenLastSearch() }
+                                }
+                            }
                             item { ModalRow(Icons.Rounded.Refresh, "Segarkan panel") { ops.dismissModal(); ops.refresh() } }
                             item { ModalRow(Icons.Rounded.CleaningServices, "Alat (Sampah, Terbaru, Analisis)") { ops.showToolsMenu() } }
                             item { ModalRow(Icons.Rounded.Bookmarks, "Bookmark & Penyimpanan") { ops.openPlaces() } }
@@ -453,7 +575,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                             SearchScope.ROOT -> File("/")
                         }
 
-                        ModalTitle(if (modal.isZip) "Cari di Arsip ZIP" else "Cari Tanpa Batas")
+                        ModalTitle(if (modal.isZip) "Cari di Arsip ZIP" else "Cari Cepat Tanpa Batas")
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
@@ -528,7 +650,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                     fontSize = 15.sp,
                                 )
                                 Text(
-                                    "${modal.scannedDirs} folder · ${modal.root.path} · tekan lama ke lokasi",
+                                    "${modal.scannedDirs} folder · ketuk item untuk tunjukkan lokasi",
                                     color = t.palette.muted,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -536,7 +658,14 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                 )
                             }
                             if (modal.scanning) {
-                                NxLoader(size = 24.dp)
+                                NxLoader(size = 22.dp)
+                            }
+                            IconButton(onClick = { ops.toggleSearchFullscreen() }) {
+                                Icon(
+                                    if (modal.isFullscreen) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                                    contentDescription = if (modal.isFullscreen) "Mode modal" else "Layar penuh",
+                                    tint = t.accent,
+                                )
                             }
                         }
                         OutlinedTextField(
@@ -547,7 +676,8 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                             leadingIcon = { Icon(Icons.Rounded.Search, null, tint = t.palette.muted, modifier = Modifier.size(18.dp)) },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        LazyColumn(Modifier.heightIn(max = 310.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val listMod = if (modal.isFullscreen) Modifier.weight(1f) else Modifier.heightIn(max = 310.dp)
+                        LazyColumn(listMod, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(shownHits, key = { it.key }) { item ->
                                 val displayPath = if (item.entry.isNotEmpty()) {
                                     "${item.file?.path ?: ""} → ${item.entry}"
@@ -556,13 +686,13 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                 }
                                 GlassSurface(
                                     Modifier.fillMaxWidth().combinedClickable(
-                                        onClick = { ops.openSearchHit(item) },
-                                        onLongClick = { ops.jumpToSearchHitParent(item) },
+                                        onClick = { ops.revealSearchHit(item) },
+                                        onLongClick = { ops.openSearchHitDirect(item) },
                                     ),
                                     shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Row(
-                                        Modifier.padding(10.dp),
+                                        Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -580,18 +710,23 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                             Text(item.name, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(displayPath, color = t.palette.muted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
+                                        if (!item.dir && item.entry.isEmpty()) {
+                                            IconButton(onClick = { ops.openSearchHitDirect(item) }) {
+                                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Buka langsung", tint = t.palette.muted, modifier = Modifier.size(17.dp))
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             if (modal.scanning) {
-                                TextButton(onClick = { ops.cancelBusy() }) {
+                                TextButton(onClick = { ops.stopSearch() }) {
                                     Text("Hentikan", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
                                 }
                             }
-                            TextButton(onClick = { ops.cancelBusy(); ops.dismissModal() }) {
-                                Text("Tutup", color = t.accent, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { ops.dismissModal() }) {
+                                Text(if (modal.scanning) "Minimize" else "Tutup", color = t.accent, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

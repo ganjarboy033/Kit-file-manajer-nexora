@@ -9,10 +9,20 @@ data class FileItem(
     val dir: Boolean = false,
     val size: Long = 0L,
     val time: Long = 0L,
+    val compressedSize: Long = -1L,
 ) {
     val key: String
         get() = if (entry.isNotEmpty() && file != null) "${file.path}::$entry" else file?.path ?: entry
 }
+
+data class ZipNode(
+    val name: String,
+    val size: Long,
+    val compressedSize: Long,
+    val time: Long,
+    val isDir: Boolean,
+    val method: Int,
+)
 
 data class Loc(
     val dir: File,
@@ -31,6 +41,7 @@ data class PaneUi(
     val anchor: String?,
     val folders: Int,
     val files: Int,
+    val usedText: String,
     val freeText: String,
     val totalText: String,
     val canBack: Boolean,
@@ -42,6 +53,28 @@ enum class SearchScope(val label: String) {
     STORAGE("Penyimpanan"),
     ROOT("Akar sistem (/)"),
 }
+
+enum class HistoryKind { FOLDER, ARCHIVE, SEARCH }
+
+data class HistoryEntry(
+    val kind: HistoryKind,
+    val title: String,
+    val path: String,
+    val query: String = "",
+    val timestamp: Long = System.currentTimeMillis(),
+)
+
+data class HighlightTarget(
+    val paneIdx: Int,
+    val itemKey: String,
+    val token: Long,
+)
+
+data class UiDensityConfig(
+    val compactMode: Boolean = false,
+    val rowTextSp: Float = 12.5f,
+    val rowPaddingDp: Int = 7,
+)
 
 data class TrashEntry(val slot: File, val data: File, val origin: String)
 data class SizeEntry(val file: File, val bytes: Long)
@@ -81,6 +114,7 @@ sealed interface ActiveModal {
         val hits: List<FileItem>,
         val scanning: Boolean,
         val scannedDirs: Int = 0,
+        val isFullscreen: Boolean = false,
     ) : ActiveModal
     data class FolderSizes(val dir: File, val entries: List<SizeEntry>) : ActiveModal
     data class JunkResults(val root: File, val entries: List<JunkEntry>) : ActiveModal
@@ -104,4 +138,10 @@ data class OpsUi(
     val modal: ActiveModal = ActiveModal.None,
     val toast: String? = null,
     val hasPermission: Boolean = true,
+    val volumes: List<StorageVolumeInfo> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
+    val bookmarks: List<String> = emptyList(),
+    val lastSearch: ActiveModal.SearchResults? = null,
+    val highlightTarget: HighlightTarget? = null,
+    val densityConfig: UiDensityConfig = UiDensityConfig(),
 )

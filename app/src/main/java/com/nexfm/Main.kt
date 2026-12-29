@@ -1,7 +1,11 @@
 package com.nexfm
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +19,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,39 +35,38 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.CompareArrows
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.East
 import androidx.compose.material.icons.rounded.FilterList
@@ -63,26 +75,28 @@ import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.West
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,17 +105,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexfm.ui.background.NexoraBackground
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.PrimaryButton
 import com.nexfm.ui.theme.NexoraTheme
 import com.nexfm.ui.theme.Nx
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class Main : ComponentActivity() {
     private val ops: Ops by viewModels()
@@ -121,8 +141,53 @@ class Main : ComponentActivity() {
                 val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
                     ops.updatePermissionState()
                 }
+                var pendingSafRoot by remember { mutableStateOf<String?>(null) }
+                val safLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+                    val root = pendingSafRoot
+                    val uri = res.data?.data
+                    if (res.resultCode == RESULT_OK && root != null && uri != null) {
+                        ops.onSafTreeGranted(root, uri)
+                    }
+                    pendingSafRoot = null
+                }
+
+                LaunchedEffect(Unit) {
+                    ops.onRequestSafTree = { rootPath, intent ->
+                        pendingSafRoot = rootPath
+                        safLauncher.launch(intent)
+                    }
+                }
+
+                // Deteksi otomatis saat SD Card / USB OTG dipasang atau dicabut
+                DisposableEffect(this) {
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(context: Context?, intent: Intent?) {
+                            ops.refreshVolumes()
+                            ops.refresh()
+                        }
+                    }
+                    val mediaFilter = IntentFilter().apply {
+                        addAction(Intent.ACTION_MEDIA_MOUNTED)
+                        addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+                        addAction(Intent.ACTION_MEDIA_EJECT)
+                        addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
+                        addDataScheme("file")
+                    }
+                    val usbFilter = IntentFilter().apply {
+                        addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                        addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+                    }
+                    ContextCompat.registerReceiver(this@Main, receiver, mediaFilter, ContextCompat.RECEIVER_EXPORTED)
+                    ContextCompat.registerReceiver(this@Main, receiver, usbFilter, ContextCompat.RECEIVER_EXPORTED)
+                    onDispose {
+                        runCatching { unregisterReceiver(receiver) }
+                    }
+                }
+
                 var showTheme by remember { mutableStateOf(false) }
                 var showCreateChoice by remember { mutableStateOf(false) }
+                var showDrawer by remember { mutableStateOf(false) }
+                var showHistorySheet by remember { mutableStateOf(false) }
 
                 LaunchedEffect(ui.toast) {
                     val msg = ui.toast
@@ -133,12 +198,12 @@ class Main : ComponentActivity() {
                 }
 
                 BackHandler {
-                    if (showCreateChoice) {
-                        showCreateChoice = false
-                    } else if (showTheme) {
-                        showTheme = false
-                    } else if (!ops.handleBack()) {
-                        finish()
+                    when {
+                        showHistorySheet -> showHistorySheet = false
+                        showDrawer -> showDrawer = false
+                        showCreateChoice -> showCreateChoice = false
+                        showTheme -> showTheme = false
+                        !ops.handleBack() -> finish()
                     }
                 }
 
@@ -152,7 +217,12 @@ class Main : ComponentActivity() {
                             .navigationBarsPadding(),
                     ) {
                         if (!showTheme) {
-                            MainTopBar(ui, ops, onOpenTheme = { showTheme = true })
+                            MainTopBar(
+                                ui = ui,
+                                ops = ops,
+                                onOpenDrawer = { showDrawer = true },
+                                onOpenTheme = { showTheme = true },
+                            )
                             if (!ui.hasPermission) {
                                 PermissionBanner(
                                     onGrant = {
@@ -180,6 +250,8 @@ class Main : ComponentActivity() {
                                     PaneCard(
                                         pane = pane,
                                         active = pane.index == ui.activePane,
+                                        highlight = ui.highlightTarget,
+                                        densityConfig = ui.densityConfig,
                                         ops = ops,
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
@@ -192,11 +264,16 @@ class Main : ComponentActivity() {
                                     if (ui.panes[ui.activePane].zip != null) ops.toast("Isi ZIP hanya bisa dibaca")
                                     else showCreateChoice = true
                                 },
+                                onOpenHistorySheet = { showHistorySheet = true },
                             )
                         } else {
                             ThemeScreen(
                                 store = store,
                                 bottomPad = PaddingValues(bottom = 16.dp),
+                                densityConfig = ui.densityConfig,
+                                onSetCompactPreset = { ops.setCompactPreset(it) },
+                                onSetRowTextSp = { ops.setRowTextSp(it) },
+                                onSetRowPaddingDp = { ops.setRowPaddingDp(it) },
                                 onBack = { showTheme = false },
                                 modifier = Modifier.weight(1f),
                             )
@@ -207,7 +284,22 @@ class Main : ComponentActivity() {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 68.dp),
+                            .padding(bottom = 74.dp),
+                    )
+
+                    LocalStorageDrawer(
+                        visible = showDrawer,
+                        ui = ui,
+                        ops = ops,
+                        onDismiss = { showDrawer = false },
+                        onFinishApp = { finish() },
+                    )
+
+                    DraggableHistoryBookmarkSheet(
+                        visible = showHistorySheet,
+                        ui = ui,
+                        ops = ops,
+                        onDismiss = { showHistorySheet = false },
                     )
 
                     if (showCreateChoice) {
@@ -237,7 +329,12 @@ class Main : ComponentActivity() {
 }
 
 @Composable
-private fun MainTopBar(ui: OpsUi, ops: Ops, onOpenTheme: () -> Unit) {
+private fun MainTopBar(
+    ui: OpsUi,
+    ops: Ops,
+    onOpenDrawer: () -> Unit,
+    onOpenTheme: () -> Unit,
+) {
     val t = Nx.tokens
     val active = ui.panes[ui.activePane]
     val pathText = active.zip?.let { "${it.name}/${active.prefix}" } ?: active.dir.path
@@ -252,8 +349,8 @@ private fun MainTopBar(ui: OpsUi, ops: Ops, onOpenTheme: () -> Unit) {
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { ops.showMainMenu() }, modifier = Modifier.testTag("menu_button")) {
-                Icon(Icons.Rounded.Menu, contentDescription = "Menu", tint = t.palette.text, modifier = Modifier.size(20.dp))
+            IconButton(onClick = onOpenDrawer, modifier = Modifier.testTag("drawer_button")) {
+                Icon(Icons.Rounded.Menu, contentDescription = "Drawer lokal", tint = t.palette.text, modifier = Modifier.size(20.dp))
             }
             Column(
                 Modifier
@@ -263,7 +360,13 @@ private fun MainTopBar(ui: OpsUi, ops: Ops, onOpenTheme: () -> Unit) {
                     .padding(horizontal = 4.dp, vertical = 4.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("NexFM", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1)
+                    Text(
+                        "NexFM",
+                        color = t.palette.text,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                    )
                     Box(
                         Modifier
                             .clip(CircleShape)
@@ -273,7 +376,13 @@ private fun MainTopBar(ui: OpsUi, ops: Ops, onOpenTheme: () -> Unit) {
                         Text(sideTag, color = t.accent, fontWeight = FontWeight.Bold, fontSize = 9.sp)
                     }
                 }
-                Text(pathText, color = t.palette.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    pathText,
+                    color = t.palette.muted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             IconButton(onClick = { ops.promptSearch() }, modifier = Modifier.testTag("search_button")) {
                 Icon(Icons.Rounded.Search, contentDescription = "Cari", tint = t.palette.text, modifier = Modifier.size(20.dp))
@@ -291,6 +400,9 @@ private fun MainTopBar(ui: OpsUi, ops: Ops, onOpenTheme: () -> Unit) {
             }
             IconButton(onClick = onOpenTheme, modifier = Modifier.testTag("theme_button")) {
                 Icon(Icons.Rounded.Palette, contentDescription = "Tema Nexora", tint = t.accent, modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = { ops.showMainMenu() }, modifier = Modifier.testTag("menu_button")) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Menu lainnya", tint = t.palette.text, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -317,17 +429,41 @@ private fun PermissionBanner(onGrant: () -> Unit) {
 }
 
 @Composable
-private fun PaneCard(pane: PaneUi, active: Boolean, ops: Ops, modifier: Modifier = Modifier) {
+private fun PaneCard(
+    pane: PaneUi,
+    active: Boolean,
+    highlight: HighlightTarget?,
+    densityConfig: UiDensityConfig,
+    ops: Ops,
+    modifier: Modifier = Modifier,
+) {
     val t = Nx.tokens
     val toRight = pane.index == 0
     val sideLabel = if (toRight) "KIRI" else "KANAN"
     val borderColor = if (active) t.accent.copy(alpha = 0.85f) else Color.Transparent
+    val listState = rememberLazyListState()
+    var activeRgbKey by remember { mutableStateOf<String?>(null) }
+
+    // Smooth scroll ke item yang ditemukan + sorotan kedip RGB selama 3.5 detik
+    LaunchedEffect(highlight?.token, pane.items) {
+        if (highlight != null && highlight.paneIdx == pane.index) {
+            val idx = pane.items.indexOfFirst { it.key == highlight.itemKey }
+            if (idx >= 0) {
+                activeRgbKey = highlight.itemKey
+                listState.animateScrollToItem(idx)
+                delay(3600L)
+                activeRgbKey = null
+                ops.clearHighlight()
+            }
+        }
+    }
 
     GlassSurface(
         modifier = modifier.border(if (active) 1.5.dp else 0.dp, borderColor, com.nexfm.ui.presets.nxShape()),
         strong = active,
     ) {
         Column(Modifier.fillMaxSize()) {
+            // Header tetap (tinggi tidak pernah berubah saat item dipilih sehingga daftar tidak lompat!)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -369,8 +505,13 @@ private fun PaneCard(pane: PaneUi, active: Boolean, ops: Ops, modifier: Modifier
                         )
                     }
                     Text(
-                        text = "${pane.folders}D · ${pane.files}F · ${pane.freeText}",
-                        color = t.palette.muted,
+                        text = if (pane.sel.isNotEmpty()) {
+                            "${pane.sel.size} dipilih · ketuk terpilih untuk aksi"
+                        } else {
+                            "${pane.folders} Folder • ${pane.files} File • ${pane.usedText}/${pane.totalText}"
+                        },
+                        color = if (pane.sel.isNotEmpty()) t.accent else t.palette.muted,
+                        fontWeight = if (pane.sel.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -386,51 +527,6 @@ private fun PaneCard(pane: PaneUi, active: Boolean, ops: Ops, modifier: Modifier
                 }
             }
 
-            if (pane.sel.isNotEmpty()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(t.accent.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        "${pane.sel.size} dipilih",
-                        color = t.accent,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { ops.quickTransferSelected(pane.index, move = false) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OpposingActionIcon(
-                                icon = Icons.Rounded.ContentCopy,
-                                toRight = toRight,
-                                tint = t.accent,
-                                iconSize = 14.dp,
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { ops.clearSelection(pane.index) }
-                                .padding(4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Bersihkan pilihan", tint = t.palette.muted, modifier = Modifier.size(14.dp))
-                        }
-                    }
-                }
-            }
-
             if (pane.items.isEmpty()) {
                 Box(
                     Modifier.fillMaxSize().clickable { ops.selectPane(pane.index) },
@@ -439,15 +535,20 @@ private fun PaneCard(pane: PaneUi, active: Boolean, ops: Ops, modifier: Modifier
                     Text("Kosong", color = t.palette.muted, fontSize = 12.sp)
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(pane.items, key = { _, it -> it.key }) { idx, item ->
                         FileRow(
                             item = item,
                             selected = item.key in pane.sel,
+                            rgbHighlighted = item.key == activeRgbKey,
+                            densityConfig = densityConfig,
                             onTap = { ops.onItemTap(pane.index, item) },
                             onLongPress = { ops.onItemLongPress(pane.index, item) },
                             onSwipeRight = { ops.swipeSelect(pane.index, idx) },
                         )
+                        if (densityConfig.compactMode) {
+                            HorizontalDivider(thickness = 0.5.dp, color = t.palette.text.copy(alpha = 0.08f))
+                        }
                     }
                 }
             }
@@ -460,12 +561,15 @@ private fun PaneCard(pane: PaneUi, active: Boolean, ops: Ops, modifier: Modifier
 private fun FileRow(
     item: FileItem,
     selected: Boolean,
+    rgbHighlighted: Boolean,
+    densityConfig: UiDensityConfig,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     onSwipeRight: () -> Unit,
 ) {
     val t = Nx.tokens
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val thumb = rememberFileThumb(item.file)
     val sdf = remember { SimpleDateFormat("yy-MM-dd HH:mm", Locale.US) }
     val info = remember(item.time, item.size, item.dir) {
@@ -478,61 +582,118 @@ private fun FileRow(
         }
     }
 
-    var dragAcc by remember { mutableStateOf(0f) }
+    // Geser seperti karet (elastic spring snap-back)
+    val dragOffset = remember { Animatable(0f) }
+    var rawDrag by remember { mutableStateOf(0f) }
     var swiped by remember { mutableStateOf(false) }
+
+    // Animasi border/glow kedip RGB 3-4 detik
+    val rgbMod = if (rgbHighlighted) {
+        val inf = rememberInfiniteTransition(label = "rgbHighlight")
+        val hue by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "rgbHue",
+        )
+        val pulse by inf.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse),
+            label = "rgbPulse",
+        )
+        val c1 = Color.hsv(hue, 0.92f, 1f)
+        val c2 = Color.hsv((hue + 120f) % 360f, 0.92f, 1f)
+        val c3 = Color.hsv((hue + 240f) % 360f, 0.92f, 1f)
+        Modifier
+            .border(2.dp, Brush.linearGradient(listOf(c1, c2, c3)), RoundedCornerShape(10.dp))
+            .background(c1.copy(alpha = 0.16f * pulse), RoundedCornerShape(10.dp))
+    } else {
+        Modifier
+    }
+
+    val compact = densityConfig.compactMode
+    val iconBoxDp = if (compact) 24.dp else 32.dp
+    val iconInnerDp = if (compact) 14.dp else 18.dp
+    val rowSpacing = if (compact) 6.dp else 8.dp
+    val titleSp = densityConfig.rowTextSp.sp
+    val metaSp = (densityConfig.rowTextSp - 2.2f).coerceAtLeast(8.5f).sp
+    val vPad = densityConfig.rowPaddingDp.dp
 
     Row(
         Modifier
             .fillMaxWidth()
+            .then(rgbMod)
             .background(if (selected) t.accent.copy(alpha = 0.24f) else Color.Transparent)
+            .offset { IntOffset(dragOffset.value.roundToInt(), 0) }
             .pointerInput(item.key) {
                 detectHorizontalDragGestures(
-                    onDragStart = { dragAcc = 0f; swiped = false },
+                    onDragStart = {
+                        rawDrag = 0f
+                        swiped = false
+                    },
                     onHorizontalDrag = { _, dx ->
-                        if (!swiped) {
-                            dragAcc += dx
-                            if (dragAcc > 48.dp.toPx()) {
-                                swiped = true
-                                onSwipeRight()
-                            }
+                        rawDrag += dx
+                        val resisted = (rawDrag / (1f + abs(rawDrag) / 140f)).coerceIn(-48.dp.toPx(), 56.dp.toPx())
+                        scope.launch { dragOffset.snapTo(resisted) }
+                        if (!swiped && rawDrag > 44.dp.toPx()) {
+                            swiped = true
+                            onSwipeRight()
+                        }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            dragOffset.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            )
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            dragOffset.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            )
                         }
                     },
                 )
             }
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = vPad),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(rowSpacing),
     ) {
         Box(
             Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(iconBoxDp)
+                .clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))
                 .background(if (item.dir) t.accent.copy(alpha = 0.16f) else t.palette.variant.copy(alpha = 0.45f)),
             contentAlignment = Alignment.Center,
         ) {
             if (thumb != null) {
                 Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                Icon(iconFor(item), contentDescription = null, tint = if (item.dir) t.accent else t.palette.text, modifier = Modifier.size(18.dp))
-            }
-            if (selected) {
-                Box(Modifier.fillMaxSize().background(t.accent.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Dipilih", tint = t.onAccent, modifier = Modifier.size(16.dp))
-                }
+                Icon(iconFor(item), contentDescription = null, tint = if (item.dir) t.accent else t.palette.text, modifier = Modifier.size(iconInnerDp))
             }
         }
         Column(Modifier.weight(1f)) {
             Text(
                 item.name,
                 color = t.palette.text,
-                fontSize = 12.sp,
+                fontSize = titleSp,
                 fontWeight = if (item.dir) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (info.isNotEmpty()) {
-                Text(info, color = t.palette.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(info, color = t.palette.muted, fontSize = metaSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -555,54 +716,53 @@ private fun iconFor(item: FileItem): ImageVector {
 }
 
 @Composable
-private fun MtBottomBar(pane: PaneUi, ops: Ops, onCreate: () -> Unit) {
+private fun MtBottomBar(
+    pane: PaneUi,
+    ops: Ops,
+    onCreate: () -> Unit,
+    onOpenHistorySheet: () -> Unit,
+) {
     val t = Nx.tokens
-    val toRight = pane.index == 0
-    val targetLabel = if (toRight) "Kanan" else "Kiri"
+    var verticalDrag by remember { mutableStateOf(0f) }
 
     GlassSurface(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag("main_bottom_bar"),
-        shape = CircleShape,
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { verticalDrag = 0f },
+                    onVerticalDrag = { _, dy ->
+                        verticalDrag += dy
+                        if (verticalDrag < -22.dp.toPx()) {
+                            verticalDrag = 0f
+                            onOpenHistorySheet()
+                        }
+                    },
+                )
+            }
+            .testTag("main_bottom_bar"),
+        shape = RoundedCornerShape(24.dp),
         strong = true,
     ) {
-        if (pane.sel.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+        Column(Modifier.fillMaxWidth()) {
+            // Pegangan tarik ke atas untuk membuka panel Sejarah & Bookmark
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenHistorySheet() }
+                    .padding(top = 5.dp, bottom = 1.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                IconButton(
-                    onClick = { ops.quickTransferSelected(pane.index, move = false) },
-                    modifier = Modifier.testTag("btn_copy_dir"),
-                ) {
-                    OpposingActionIcon(Icons.Rounded.ContentCopy, toRight = toRight, tint = t.accent, iconSize = 18.dp)
-                }
-                IconButton(
-                    onClick = { ops.quickTransferSelected(pane.index, move = true) },
-                    modifier = Modifier.testTag("btn_move_dir"),
-                ) {
-                    OpposingActionIcon(Icons.AutoMirrored.Rounded.DriveFileMove, toRight = toRight, tint = t.accent, mirrorIcon = true, iconSize = 19.dp)
-                }
-                IconButton(
-                    onClick = { ops.selectAll(pane.index) },
-                    modifier = Modifier.testTag("btn_select_all"),
-                ) {
-                    Icon(Icons.Rounded.SelectAll, contentDescription = "Pilih semua", tint = t.palette.text)
-                }
-                IconButton(
-                    onClick = { ops.quickDeleteSelected(pane.index) },
-                    modifier = Modifier.testTag("btn_delete_sel"),
-                ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus pilihan ke $targetLabel", tint = Color(0xFFEF4444))
-                }
-                IconButton(
-                    onClick = { ops.openActionSheetForPane(pane.index) },
-                    modifier = Modifier.testTag("btn_more_sel"),
-                ) {
-                    Icon(Icons.Rounded.MoreHoriz, contentDescription = "Opsi lainnya", tint = t.palette.text)
-                }
+                Box(
+                    Modifier
+                        .width(34.dp)
+                        .height(3.5.dp)
+                        .clip(CircleShape)
+                        .background(t.palette.muted.copy(alpha = 0.45f)),
+                )
             }
-        } else {
+
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -618,10 +778,10 @@ private fun MtBottomBar(pane: PaneUi, ops: Ops, onCreate: () -> Unit) {
                     Icon(Icons.Rounded.Add, contentDescription = "Buat baru", tint = t.accent)
                 }
                 IconButton(onClick = { ops.syncPanes() }, modifier = Modifier.testTag("btn_sync")) {
-                    Icon(Icons.Rounded.CompareArrows, contentDescription = "Samakan panel", tint = t.palette.text)
+                    Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = "Samakan panel", tint = t.palette.text)
                 }
-                IconButton(onClick = { ops.openPlaces() }, modifier = Modifier.testTag("btn_places")) {
-                    Icon(Icons.Rounded.Bookmarks, contentDescription = "Penyimpanan & bookmark", tint = t.palette.text)
+                IconButton(onClick = onOpenHistorySheet, modifier = Modifier.testTag("btn_places")) {
+                    Icon(Icons.Rounded.Bookmarks, contentDescription = "Sejarah & bookmark", tint = t.palette.text)
                 }
                 IconButton(onClick = { ops.history(true) }, enabled = pane.canFwd, modifier = Modifier.testTag("btn_fwd")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Maju", tint = if (pane.canFwd) t.palette.text else t.palette.muted.copy(0.35f))

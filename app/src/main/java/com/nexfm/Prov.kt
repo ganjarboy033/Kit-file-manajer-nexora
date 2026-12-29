@@ -23,7 +23,11 @@ class Prov : ContentProvider() {
         }
     }
 
-    private fun file(u: Uri): File = File(u.lastPathSegment ?: "")
+    private fun file(u: Uri): File {
+        val seg = u.lastPathSegment
+        val raw = if (!seg.isNullOrEmpty()) seg else Uri.decode(u.encodedPath?.removePrefix("/") ?: "")
+        return File(raw)
+    }
 
     override fun onCreate(): Boolean = true
 
