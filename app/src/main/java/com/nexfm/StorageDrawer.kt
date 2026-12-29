@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -72,6 +73,7 @@ import com.nexfm.ui.loaders.NxLoader
 import com.nexfm.ui.theme.DrawerTokens
 import com.nexfm.ui.theme.Nx
 import com.nexfm.ui.theme.NxCompact
+import com.nexfm.ui.theme.SkinManager
 import kotlin.math.roundToInt
 
 @Composable
@@ -103,7 +105,7 @@ fun LocalStorageDrawer(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(t.scrim.copy(alpha = 0.45f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -137,9 +139,23 @@ fun LocalStorageDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        val badgeBmp = remember(t.skin?.id, t.skin?.badgeFile?.absolutePath) {
+                            if (t.skin?.isBadgeRaster == true) SkinManager.decodeImageFile(t.skin.badgeFile, 96) else null
+                        }
+                        if (badgeBmp != null) {
+                            Image(
+                                bitmap = badgeBmp,
+                                contentDescription = "Badge skin ${t.skin?.name}",
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .size(if (compact) 28.dp else 34.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                            )
+                        }
                         Column(Modifier.weight(1f)) {
                             Text("Lokal & Alat", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = d.headerTitleSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("$activeLabel aktif", color = t.accent, fontSize = d.headerSubSp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val skinTag = t.skin?.let { " · ${it.name}" }.orEmpty()
+                            Text("$activeLabel aktif$skinTag", color = t.accent, fontSize = d.headerSubSp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Row {
                             IconButton(onClick = { ops.refreshVolumes() }) {
@@ -265,7 +281,7 @@ fun LocalStorageDrawer(
                                                 .fillMaxWidth(vol.usedFraction)
                                                 .fillMaxHeight()
                                                 .clip(CircleShape)
-                                                .background(if (pct > 88) Color(0xFFEF4444) else t.accent),
+                                                .background(if (pct > 88) t.error else t.accent),
                                         )
                                     }
 

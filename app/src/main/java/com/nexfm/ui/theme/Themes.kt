@@ -78,4 +78,5 @@ val CoreThemePacks: List<ThemePack> = listOf(
 /** Semua tema: 8 asli (nilai tidak berubah) + ExtraThemePacks hasil generator. */
 val ThemePacks: List<ThemePack> = CoreThemePacks + ExtraThemePacks
 
-fun packFor(id: UiThemeId): ThemePack = ThemePacks.first { it.id == id }
+fun packFor(id: UiThemeId): ThemePack =
+    ThemePacks.firstOrNull { it.id == id } ?: CoreThemePacks.first()

@@ -1614,7 +1614,7 @@ private fun MtBottomBar(
                         onClick = { ops.clearSelection(pane.index) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_clear"),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Batal pilih", tint = Color(0xFFEF4444), modifier = Modifier.size(barIconSize))
+                        Icon(Icons.Rounded.Close, contentDescription = "Batal pilih", tint = t.error, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.rangeSelect(pane.index) },

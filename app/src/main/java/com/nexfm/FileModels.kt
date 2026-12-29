@@ -1,5 +1,7 @@
 package com.nexfm
 
+import com.nexfm.archive.CreateOptions
+import com.nexfm.archive.TestReport
 import java.io.File
 
 data class FileItem(
@@ -214,6 +216,11 @@ sealed interface ActiveModal {
         val confirmLabel: String = "Ya",
         val onConfirm: () -> Unit,
     ) : ActiveModal
+    data class CreateArchive(val sources: List<File>, val outDir: File) : ActiveModal
+    data class ArchiveOversizeConfirm(val options: CreateOptions, val oversize: List<File>) : ActiveModal
+    data class ArchiveTestReport(val report: TestReport) : ActiveModal
+    data class ArchivePasswordPrompt(val paneIdx: Int, val archive: File, val errorHint: String? = null) : ActiveModal
+    data class ArchivePreview(val title: String, val bytes: ByteArray, val isImage: Boolean) : ActiveModal
 }
 
 data class OpsUi(

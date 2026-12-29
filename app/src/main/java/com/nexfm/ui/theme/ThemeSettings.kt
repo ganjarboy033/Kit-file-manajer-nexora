@@ -48,4 +48,27 @@ interface ThemeSettings {
     val font: FontStyleId get() = FontStyleId.SYSTEM
     /** null = skala font sistem. small=1.0, medium=1.14, large=1.29 (setara 14/16/18px). */
     val textScale: Float? get() = null
+    /** Paket skin ZIP aktif (opsional); null = gunakan tema bawaan NexFM. */
+    val activeSkin: SkinManifest? get() = null
+    /** Aktifkan wallpaper dari paket skin (jika tersedia) dengan opacity rendah. */
+    val useSkinWallpaper: Boolean get() = false
+    // ---- v3 (UX, Security & Customization) ----
+    val autoHideBars: Boolean get() = true
+    val showFullSinglePaneButton: Boolean get() = true
+    val doubleConfirmDelete: Boolean get() = true
+    val slideToConfirmDelete: Boolean get() = true
+    val permanentDeleteWarning: Boolean get() = true
+    val openWithAdvancedActions: Boolean get() = true
+    val showTopBarFilters: Boolean get() = true
+    val showQuickCompareSync: Boolean get() = true
+    val uiGlassMode: String get() = "glass" // solid, glass, translucent
+    val dialogBgOpacity: Float get() = 0.94f
+    val dialogScrimOpacity: Float get() = 0.48f
+    val dialogCornerRadius: Int get() = 16
+    val dialogFineBorder: Boolean get() = true
+    val notifMode: String get() = "island" // island, snackbar, dialog, toast
+    val showTopBarTaskLoader: Boolean get() = true
+    val notifDurationSec: Int get() = 3
+    val wallpaperOpacity: Float get() = 0.28f
+    val customSkinIconsEnabled: Boolean get() = true
 }

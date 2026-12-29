@@ -21,17 +21,24 @@ fun NexoraBackground(modifier: Modifier = Modifier) {
     val t = Nx.tokens
     val kind = if (t.bg == BgKind.AUTO) metaFor(t.pack.id).motif else t.bg
     Box(modifier.fillMaxSize()) {
-        when (kind) {
-            BgKind.PHOTO ->
-                if (t.bgImagePath != null) PhotoBackground(t.bgImagePath, t.bgDim, t.bgBlurDp) else MeshBackground()
-            BgKind.SOLID -> Box(Modifier.fillMaxSize().background(t.palette.bg))
-            BgKind.GRADIENT -> Box(
-                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(t.palette.mesh1, t.palette.mesh2, t.palette.mesh3))),
-            )
-            BgKind.AUTO, BgKind.MESH -> MeshBackground()
-            else -> {
-                MeshBackground()
-                ParticleLayer(kind)
+        val skinWall = t.skin?.wallpaperFile
+        if (t.useSkinWallpaper && skinWall != null && skinWall.isFile) {
+            val effectiveOpacity = t.wallpaperOpacity.coerceIn(0.05f, 0.85f)
+            val dim = (1f - effectiveOpacity).coerceIn(0.15f, 0.92f)
+            PhotoBackground(skinWall.absolutePath, dim, 0)
+        } else {
+            when (kind) {
+                BgKind.PHOTO ->
+                    if (t.bgImagePath != null) PhotoBackground(t.bgImagePath, t.bgDim, t.bgBlurDp) else MeshBackground()
+                BgKind.SOLID -> Box(Modifier.fillMaxSize().background(t.palette.bg))
+                BgKind.GRADIENT -> Box(
+                    Modifier.fillMaxSize().background(Brush.linearGradient(listOf(t.palette.mesh1, t.palette.mesh2, t.palette.mesh3))),
+                )
+                BgKind.AUTO, BgKind.MESH -> MeshBackground()
+                else -> {
+                    MeshBackground()
+                    ParticleLayer(kind)
+                }
             }
         }
     }

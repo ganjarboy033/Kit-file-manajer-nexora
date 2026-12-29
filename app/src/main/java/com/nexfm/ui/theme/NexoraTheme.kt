@@ -63,6 +63,15 @@ data class NexoraTokens(
     val bgSpeed: Float = 1f,
     val loader: LoaderKind = LoaderKind.GOOGLE_DOTS,
     val density: DensityStyle = DensityStyle.COMFORTABLE,
+    // ---- Semantic & Skin tokens ----
+    val error: Color = Color(0xFFEF4444),
+    val onError: Color = Color.White,
+    val scrim: Color = Color.Black,
+    val success: Color = Color(0xFF22C55E),
+    val skin: SkinManifest? = null,
+    val useSkinWallpaper: Boolean = false,
+    val wallpaperOpacity: Float = 0.28f,
+    val customSkinIconsEnabled: Boolean = true,
 )
 
 val LocalNexora = compositionLocalOf<NexoraTokens> { error("NexoraTheme belum dipasang") }
@@ -89,19 +98,39 @@ private fun rgb(v: Long) = Color(0xFF000000L or (v and 0xFFFFFF))
 @Composable
 fun NexoraTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
     val system = isSystemInDarkTheme()
-    val dark = when (settings.darkMode) {
+    val skin = settings.activeSkin
+    val effectiveDarkMode = skin?.resolveDarkMode(settings.darkMode) ?: settings.darkMode
+    val dark = when (effectiveDarkMode) {
         DarkMode.SYSTEM -> system
         DarkMode.LIGHT -> false
         DarkMode.DARK -> true
     }
     val pack = packFor(settings.themeId)
     val meta = metaFor(pack.id)
-    val target = if (dark) pack.dark else pack.light
+    val baseTarget = if (dark) pack.dark else pack.light
+    val sp = skin?.palette
+    val target = if (sp != null) {
+        Palette(
+            bg = sp.bgPrimary ?: baseTarget.bg,
+            surface = sp.surfaceCard ?: baseTarget.surface,
+            variant = sp.bgSecondary ?: baseTarget.variant,
+            text = sp.textPrimary ?: baseTarget.text,
+            muted = sp.textMuted ?: sp.textSecondary ?: baseTarget.muted,
+            mesh1 = sp.accentLight ?: baseTarget.mesh1,
+            mesh2 = sp.accentSilver ?: baseTarget.mesh2,
+            mesh3 = sp.textSecondary ?: sp.accentPrimary ?: baseTarget.mesh3,
+        )
+    } else {
+        baseTarget
+    }
     val accentTarget = when {
         settings.accentOverride != null -> rgb(settings.accentOverride!!).let { if (dark) lerp(it, Color.White, 0.28f) else it }
+        sp?.accentPrimary != null -> sp.accentPrimary
         dark -> meta.accentDark?.let { rgb(it) } ?: lerp(pack.accent, Color.White, 0.28f)
         else -> pack.accent
     }
+    val errorTarget = sp?.danger ?: if (dark) Color(0xFFF87171) else Color(0xFFDC2626)
+    val successTarget = sp?.success ?: if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
 
     val spec = tween<Color>(if (settings.motion == MotionLevel.OFF) 0 else 550)
     val bg by animateColorAsState(target.bg, spec, label = "bg")
@@ -113,11 +142,14 @@ fun NexoraTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
     val m2 by animateColorAsState(target.mesh2, spec, label = "m2")
     val m3 by animateColorAsState(target.mesh3, spec, label = "m3")
     val accent by animateColorAsState(accentTarget, spec, label = "accent")
+    val errorColor by animateColorAsState(errorTarget, spec, label = "error")
+    val successColor by animateColorAsState(successTarget, spec, label = "success")
 
     val palette = Palette(bg, surface, variant, text, muted, m1, m2, m3)
     val container = lerp(accent, surface, if (dark) 0.78f else 0.86f)
     // Teks di atas aksen: otomatis gelap/terang sesuai kecerahan aksen (aksen terang di mode gelap butuh teks gelap).
     val onAccent = if (accent.luminance() > 0.40f) Color(0xFF101018) else Color.White
+    val onErrorColor = if (errorColor.luminance() > 0.40f) Color(0xFF101018) else Color.White
 
     val scheme = if (dark) {
         darkColorScheme(
@@ -125,6 +157,7 @@ fun NexoraTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
             secondary = accent, background = bg, onBackground = text, surface = surface, onSurface = text,
             surfaceVariant = variant, onSurfaceVariant = muted, outline = muted.copy(alpha = 0.4f),
             outlineVariant = accent.copy(alpha = 0.18f),
+            error = errorColor, onError = onErrorColor,
         )
     } else {
         lightColorScheme(
@@ -132,6 +165,7 @@ fun NexoraTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
             secondary = accent, background = bg, onBackground = text, surface = surface, onSurface = text,
             surfaceVariant = variant, onSurfaceVariant = muted, outline = muted.copy(alpha = 0.4f),
             outlineVariant = accent.copy(alpha = 0.18f),
+            error = errorColor, onError = onErrorColor,
         )
     }
 
@@ -142,6 +176,10 @@ fun NexoraTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         onAccent = onAccent, surface = settings.surface, glass = settings.glass, tab = settings.tab, corner = settings.corner,
         bg = settings.bg, bgImagePath = settings.bgImagePath, bgDim = settings.bgDim, bgBlurDp = settings.bgBlurDp,
         bgBrightness = settings.bgBrightness, bgSpeed = settings.bgSpeed, loader = settings.loader, density = settings.density,
+        error = errorColor, onError = onErrorColor, scrim = Color.Black, success = successColor,
+        skin = skin, useSkinWallpaper = settings.useSkinWallpaper,
+        wallpaperOpacity = settings.wallpaperOpacity,
+        customSkinIconsEnabled = settings.customSkinIconsEnabled,
     )
 
     val view = LocalView.current

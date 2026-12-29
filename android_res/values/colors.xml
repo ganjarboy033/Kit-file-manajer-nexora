@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gz_bg_primary">#14111F</color>
+    <color name="gz_bg_secondary">#1D192B</color>
+    <color name="gz_surface_card">#262138</color>
+    <color name="gz_accent_primary">#A855F7</color>
+    <color name="gz_accent_light">#C4B5FD</color>
+    <color name="gz_accent_silver">#E2E8F0</color>
+    <color name="gz_text_primary">#F8FAFC</color>
+    <color name="gz_text_secondary">#CBD5E1</color>
+    <color name="gz_text_muted">#94A3B8</color>
+    <color name="gz_danger">#EF4444</color>
+    <color name="gz_success">#22C55E</color>
+</resources>

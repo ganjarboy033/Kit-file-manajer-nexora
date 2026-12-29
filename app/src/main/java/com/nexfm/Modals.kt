@@ -127,6 +127,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.nexfm.archive.ArchivePasswordDialog
+import com.nexfm.archive.ArchivePreviewDialog
+import com.nexfm.archive.ArchiveEngine
+import com.nexfm.archive.CreateArchiveDialog
+import com.nexfm.archive.OversizeConfirmDialog
+import com.nexfm.archive.SplitMode
+import com.nexfm.archive.TestReportDialog
+import com.nexfm.archive.nexoraArcStyle
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.loaders.NxLoader
 import com.nexfm.ui.theme.Nx
@@ -179,7 +187,7 @@ fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
     val pct = (progress * 100f).roundToInt().coerceIn(0, 100)
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)),
+        Modifier.fillMaxSize().background(t.scrim.copy(alpha = 0.48f)),
         contentAlignment = Alignment.Center,
     ) {
         GlassSurface(Modifier.fillMaxWidth().padding(dt.outerMargin), shape = RoundedCornerShape(dt.corner), strong = true) {
@@ -238,7 +246,7 @@ fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onCancel) {
-                        Text("Batal", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+                        Text("Batal", color = t.error, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -251,6 +259,73 @@ fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
 fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit) {
     val modal = ui.modal
     if (modal is ActiveModal.None) return
+    if (modal is ActiveModal.OpenWithChoice) {
+        OpenWithDialog(
+            file = modal.file,
+            paneIdx = ui.activePane,
+            ops = ops,
+            onDismiss = { ops.dismissModal() },
+        )
+        return
+    }
+    val arcStyle = nexoraArcStyle(Nx.tokens, store)
+    when (modal) {
+        is ActiveModal.CreateArchive -> {
+            CreateArchiveDialog(
+                s = arcStyle,
+                sources = modal.sources,
+                initialOutDir = modal.outDir,
+                settings = ops.archiveSettings,
+                onClose = { ops.dismissModal() },
+                onStart = { opts -> ops.startCreateArchive(opts) },
+            )
+            return
+        }
+        is ActiveModal.ArchiveOversizeConfirm -> {
+            OversizeConfirmDialog(
+                s = arcStyle,
+                oversize = modal.oversize,
+                limitBytes = modal.options.volumeBytes,
+                onKeepIndependent = { ops.startCreateArchive(modal.options, skipOversizeCheck = true) },
+                onSwitchToRaw = { ops.startCreateArchive(modal.options.copy(splitMode = SplitMode.RAW), skipOversizeCheck = true) },
+                onCancel = {
+                    modal.options.wipePassword()
+                    ops.dismissModal()
+                },
+            )
+            return
+        }
+        is ActiveModal.ArchiveTestReport -> {
+            TestReportDialog(
+                s = arcStyle,
+                report = modal.report,
+                onCopied = { ops.toast("Laporan tes disalin") },
+                onClose = { ops.dismissModal() },
+            )
+            return
+        }
+        is ActiveModal.ArchivePasswordPrompt -> {
+            ArchivePasswordDialog(
+                s = arcStyle,
+                archiveName = modal.archive.name,
+                errorHint = modal.errorHint,
+                onDismiss = { ops.dismissModal() },
+                onSubmit = { pw, remember -> ops.unlockArchive(modal.paneIdx, modal.archive, pw, remember) },
+            )
+            return
+        }
+        is ActiveModal.ArchivePreview -> {
+            ArchivePreviewDialog(
+                s = arcStyle,
+                title = modal.title,
+                bytes = modal.bytes,
+                isImage = modal.isImage,
+                onClose = { ops.dismissModal() },
+            )
+            return
+        }
+        else -> Unit
+    }
     val t = Nx.tokens
     val ctx = LocalContext.current
 
@@ -272,7 +347,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
         }
         val opaqueBg = if (isHighOpacityDialog) {
             Modifier.background(
-                if (t.isDark) Color(0xE61E1E24) else t.palette.surface.copy(alpha = 0.96f),
+                t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.75f, 1f)),
             )
         } else {
             Modifier
@@ -283,7 +358,13 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                 verticalArrangement = Arrangement.spacedBy(dt.spacing),
             ) {
                 when (modal) {
-                    ActiveModal.None -> Unit
+                    ActiveModal.None,
+                    is ActiveModal.CreateArchive,
+                    is ActiveModal.ArchiveOversizeConfirm,
+                    is ActiveModal.ArchiveTestReport,
+                    is ActiveModal.ArchivePasswordPrompt,
+                    is ActiveModal.ArchivePreview,
+                    -> Unit
 
                     is ActiveModal.ActionSheet -> {
                         val pane = ui.panes[modal.paneIdx]
@@ -403,7 +484,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                                     if (directional) {
                                                         OpposingActionIcon(ic, toRight = toRight, tint = t.accent, mirrorIcon = ic == Icons.AutoMirrored.Rounded.DriveFileMove, iconSize = mt.iconSize)
                                                     } else {
-                                                        Icon(ic, contentDescription = null, tint = if (ic == Icons.Rounded.DeleteForever) Color(0xFFEF4444) else t.accent, modifier = Modifier.size(mt.iconSize))
+                                                        Icon(ic, contentDescription = null, tint = if (ic == Icons.Rounded.DeleteForever) t.error else t.accent, modifier = Modifier.size(mt.iconSize))
                                                     }
                                                     Text(lbl, color = t.palette.text, fontSize = mt.textSp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
@@ -422,8 +503,12 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 }
                                 add(Triple(Icons.Rounded.DeleteOutline, "Hapus dari arsip") { ops.promptDeleteFromZip(modal.paneIdx, items) })
                                 if (one && !first.dir) {
+                                    add(Triple(Icons.Rounded.Info, "Pratinjau cepat") { ops.previewArchiveEntry(modal.paneIdx, first) })
                                     add(Triple(Icons.Rounded.Info, "Buka internal") { ops.openZipEntryExternal(modal.paneIdx, first, internalViewer = true) })
                                     add(Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Buka dengan…") { ops.openZipEntryExternal(modal.paneIdx, first, internalViewer = false) })
+                                }
+                                pane.zip?.let { zFile ->
+                                    add(Triple(Icons.Rounded.FolderZip, "Tes arsip") { ops.testArchiveFile(zFile) })
                                 }
                                 add(Triple(Icons.Rounded.Info, "Ukuran & Properti") { ops.computeZipProperties(modal.paneIdx, items) })
                             }
@@ -461,32 +546,38 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 Triple(Icons.Rounded.ContentCopy, false, copyLbl) to { ops.copyOrMove(modal.paneIdx, files, false) },
                                 Triple(Icons.AutoMirrored.Rounded.DriveFileMove, true, moveLbl) to { ops.copyOrMove(modal.paneIdx, files, true) },
                                 Triple(Icons.Rounded.Link, false, "Tautan ke $targetLabel") to { ops.createSymlinks(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.Archive, false, "Kompres ke $targetLabel") to { ops.compressFiles(modal.paneIdx, files) },
+                                Triple(Icons.Rounded.Archive, false, "Buat arsip (v2)…") to { ops.promptCreateArchive(modal.paneIdx, files) },
                             )
-                            val standardActions = listOf(
-                                Triple(Icons.Rounded.DriveFileRenameOutline, "Ganti nama") { ops.promptRename(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.DeleteOutline, "Hapus") { ops.promptDelete(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.Info, "Properti") { ops.computeProperties(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.Share, "Bagikan") { ops.shareFiles(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.Unarchive, "Ekstrak ke…") {
+                            val isSingleArchive = one && !first.dir && Ops.isAnyArchive(first.name)
+                            val standardActions = buildList {
+                                add(Triple(Icons.Rounded.Archive, "Kompres cepat ZIP") { ops.compressFiles(modal.paneIdx, files) })
+                                add(Triple(Icons.Rounded.DriveFileRenameOutline, "Ganti nama") { ops.promptRename(modal.paneIdx, files) })
+                                add(Triple(Icons.Rounded.DeleteOutline, "Hapus") { ops.promptDelete(modal.paneIdx, files) })
+                                add(Triple(Icons.Rounded.Info, "Properti") { ops.computeProperties(modal.paneIdx, files) })
+                                add(Triple(Icons.Rounded.Share, "Bagikan") { ops.shareFiles(modal.paneIdx, files) })
+                                if (isSingleArchive && first.file != null) {
+                                    add(Triple(Icons.Rounded.Tab, "Buka di tab baru") { ops.openArchiveInNewTab(first.file) })
+                                    add(Triple(Icons.Rounded.FolderZip, "Tes arsip") { ops.testArchiveFile(first.file) })
+                                }
+                                add(Triple(Icons.Rounded.Unarchive, "Ekstrak ke…") {
                                     if (one && !first.dir && Ops.isZip(first.name)) ops.promptExtractTo(modal.paneIdx, first.file!!)
-                                    else ops.toast("Hanya untuk satu file ZIP/APK/JAR")
-                                },
-                                Triple(Icons.Rounded.BookmarkAdd, "Bookmark") { ops.addBookmarks(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.ChromeReaderMode, "Baca Semua") {
+                                    else if (isSingleArchive && first.file != null) ops.extractArchiveHere(modal.paneIdx, first.file)
+                                    else ops.toast("Pilih satu file arsip yang didukung")
+                                })
+                                add(Triple(Icons.Rounded.BookmarkAdd, "Bookmark") { ops.addBookmarks(modal.paneIdx, files) })
+                                add(Triple(Icons.Rounded.ChromeReaderMode, "Baca Semua") {
                                     if (one && !first.dir && first.file != null) {
                                         ops.clearSelection(modal.paneIdx)
                                         ops.openUniversalReader(first.file)
                                     } else ops.toast("Pilih satu file untuk dibaca")
-                                },
-                                Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Buka dengan…") {
-                                    if (one && !first.dir) {
+                                })
+                                add(Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Buka dengan…") {
+                                    if (one && !first.dir && first.file != null) {
                                         ops.clearSelection(modal.paneIdx)
-                                        ops.viewExternal(first.file!!)
-                                        ops.dismissModal()
+                                        ops.showOpenWithDialog(first.file)
                                     } else ops.toast("Hanya untuk satu file")
-                                },
-                            )
+                                })
+                            }
                             LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(mt.listSpacing)) {
                                 items(transferActions.chunked(2)) { pair ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(mt.listSpacing)) {
@@ -540,15 +631,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                         ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Jalankan skrip") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
                     }
 
-                    is ActiveModal.OpenWithChoice -> {
-                        ModalTitle(modal.file.name)
-                        ModalRow(Icons.Rounded.ChromeReaderMode, "Baca Semua (Teks / Hex / Info)") {
-                            ops.openUniversalReader(modal.file, 0)
-                        }
-                        ModalRow(Icons.Rounded.DriveFileRenameOutline, "Editor teks") { ops.dismissModal(); ops.onOpenEditor?.invoke(modal.file) }
-                        ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Penampil internal") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
-                        ModalRow(Icons.Rounded.Share, "Aplikasi lain") { ops.dismissModal(); ops.viewExternal(modal.file) }
-                    }
+                    is ActiveModal.OpenWithChoice -> Unit
 
                     is ActiveModal.UniversalReader -> {
                         UniversalReaderContent(file = modal.file, initialTab = modal.initialTab, ops = ops)
@@ -1030,8 +1113,8 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(22.dp))
-                            Text(modal.title, color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = t.error, modifier = Modifier.size(22.dp))
+                            Text(modal.title, color = t.error, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         }
                         SelectionContainer {
                             Text(modal.message, color = t.palette.text, fontSize = 12.sp)
@@ -1294,7 +1377,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                     trackColor = t.palette.variant.copy(alpha = 0.45f),
                                 )
                                 TextButton(onClick = { ops.stopSearch() }) {
-                                    Text("Batal", color = Color(0xFFEF4444), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Batal", color = t.error, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1379,7 +1462,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { ops.clearSearchResults() }) {
-                                    Text("JERNIH", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("JERNIH", color = t.error, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { ops.dismissModal() }) {
                                     Text("TUTUP", color = t.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -1477,7 +1560,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             TextButton(onClick = {
                                 val pick = modal.entries.filterIndexed { i, _ -> checked[i] }.map { it.file }
                                 if (pick.isNotEmpty()) ops.promptDelete(ui.activePane, pick)
-                            }) { Text("Hapus Dipilih", color = Color(0xFFEF4444)) }
+                            }) { Text("Hapus Dipilih", color = t.error) }
                         }
                     }
 
@@ -1546,7 +1629,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = { ops.dismissModal() }) { Text("Batal", color = t.palette.muted) }
-                            TextButton(onClick = { ops.erasePermanent(modal.files) }) { Text("Permanen", color = Color(0xFFEF4444)) }
+                            TextButton(onClick = { ops.erasePermanent(modal.files) }) { Text("Permanen", color = t.error) }
                             if (!modal.inBin) {
                                 TextButton(onClick = { ops.moveToTrash(modal.files) }) {
                                     Text("Ke Sampah", color = t.accent, fontWeight = FontWeight.Bold)
@@ -1764,7 +1847,7 @@ private fun MultiRenameDialogContent(
     } else {
         ModalTitle("Pratinjau Multi-rename (${previews.size} item)")
         if (previewErr != null) {
-            Text(previewErr!!, color = Color(0xFFEF4444), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(previewErr!!, color = t.error, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
         LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(previews) { _, item ->
@@ -1775,7 +1858,7 @@ private fun MultiRenameDialogContent(
                         Text(
                             "→ ${item.newName}",
                             color = when {
-                                item.error != null -> Color(0xFFEF4444)
+                                item.error != null -> t.error
                                 changed -> t.accent
                                 else -> t.palette.text
                             },
@@ -1785,7 +1868,7 @@ private fun MultiRenameDialogContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (item.error != null) {
-                            Text(item.error, color = Color(0xFFEF4444), fontSize = 10.sp)
+                            Text(item.error, color = t.error, fontSize = 10.sp)
                         }
                     }
                 }

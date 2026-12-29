@@ -72,6 +72,32 @@ class NxThemeStore(context: Context) : ThemeSettings {
     var target: BuildTarget by mutableStateOf(enumOf("target", BuildTarget.NATIVE)); private set
     private var alphaUser: Boolean = sp.getBoolean("alphauser", false)
 
+    // ------------------------------------------------------------------ custom skin ZIP
+    var activeSkinId: String? by mutableStateOf(sp.getString("active_skin_id", null)); private set
+    override var activeSkin: SkinManifest? by mutableStateOf(SkinManager.loadSkin(appContext, sp.getString("active_skin_id", null))); private set
+    var installedSkins: List<SkinManifest> by mutableStateOf(SkinManager.listInstalledSkins(appContext)); private set
+    override var useSkinWallpaper: Boolean by mutableStateOf(sp.getBoolean("skin_wallpaper", true)); private set
+
+    // ------------------------------------------------------------------ v3 customisation options
+    override var autoHideBars: Boolean by mutableStateOf(sp.getBoolean("v3_autohide", true)); private set
+    override var showFullSinglePaneButton: Boolean by mutableStateOf(sp.getBoolean("v3_singlepane_btn", true)); private set
+    override var doubleConfirmDelete: Boolean by mutableStateOf(sp.getBoolean("v3_double_del", true)); private set
+    override var slideToConfirmDelete: Boolean by mutableStateOf(sp.getBoolean("v3_slide_del", true)); private set
+    override var permanentDeleteWarning: Boolean by mutableStateOf(sp.getBoolean("v3_perm_warn", true)); private set
+    override var openWithAdvancedActions: Boolean by mutableStateOf(sp.getBoolean("v3_openwith_adv", true)); private set
+    override var showTopBarFilters: Boolean by mutableStateOf(sp.getBoolean("v3_topbar_filters", true)); private set
+    override var showQuickCompareSync: Boolean by mutableStateOf(sp.getBoolean("v3_compare_sync", true)); private set
+    override var uiGlassMode: String by mutableStateOf(sp.getString("v3_glass_mode", "glass") ?: "glass"); private set
+    override var dialogBgOpacity: Float by mutableStateOf(sp.getFloat("v3_dlg_bg_op", 0.94f)); private set
+    override var dialogScrimOpacity: Float by mutableStateOf(sp.getFloat("v3_dlg_scrim_op", 0.48f)); private set
+    override var dialogCornerRadius: Int by mutableStateOf(sp.getInt("v3_dlg_radius", 16)); private set
+    override var dialogFineBorder: Boolean by mutableStateOf(sp.getBoolean("v3_dlg_border", true)); private set
+    override var notifMode: String by mutableStateOf(sp.getString("v3_notif_mode", "island") ?: "island"); private set
+    override var showTopBarTaskLoader: Boolean by mutableStateOf(sp.getBoolean("v3_task_loader", true)); private set
+    override var notifDurationSec: Int by mutableStateOf(sp.getInt("v3_notif_dur", 3)); private set
+    override var wallpaperOpacity: Float by mutableStateOf(sp.getFloat("v3_wall_op", 0.28f)); private set
+    override var customSkinIconsEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_skin_icons", true)); private set
+
     // ------------------------------------------------------------------ perintah
     fun run(command: String): NxRunResult {
         val parsed = NxCommand.parse(command)
@@ -201,6 +227,138 @@ class NxThemeStore(context: Context) : ThemeSettings {
         save()
     }
 
+    // ------------------------------------------------------------------ manajemen skin ZIP
+    fun refreshSkins() {
+        installedSkins = SkinManager.listInstalledSkins(appContext)
+        activeSkin = SkinManager.loadSkin(appContext, activeSkinId)
+        if (activeSkin == null && activeSkinId != null) {
+            activeSkinId = null
+            save()
+        }
+    }
+
+    fun importSkin(uri: Uri): Result<SkinManifest> {
+        return importSkinWithReport(uri).map { it.manifest }
+    }
+
+    fun importSkinWithReport(uri: Uri): Result<SkinImportReport> {
+        val res = SkinManager.importSkinZipWithReport(appContext, uri)
+        res.onSuccess { report ->
+            installedSkins = SkinManager.listInstalledSkins(appContext)
+            activeSkinId = report.manifest.id
+            activeSkin = report.manifest
+            wallpaperOpacity = report.manifest.backdropOpacity.coerceIn(0.05f, 0.85f)
+            save()
+        }
+        return res
+    }
+
+    /** Muat ulang seluruh preferensi dari SharedPreferences (dipakai setelah Restore backup). */
+    fun reloadFromPrefs() {
+        themeId = enumOf("theme", UiThemeId.LIQUID)
+        darkMode = enumOf("dark", DarkMode.SYSTEM)
+        motion = enumOf("motion", MotionLevel.PREMIUM)
+        animatedBg = sp.getBoolean("animbg", true)
+        navLabels = sp.getBoolean("navlabels", true)
+        gridColumns = sp.getInt("cols", 3)
+        cardAlpha = sp.getFloat("alpha", 0.62f)
+        surface = enumOf("surface", SurfaceStyle.GLASS)
+        glass = enumOrNull<GlassLevel>("glass")
+        tab = enumOf("tab", TabStyle.GLASS_FLOAT)
+        corner = enumOf("corner", CornerStyle.ROUND)
+        bg = enumOf("bg", BgKind.AUTO)
+        bgImagePath = sp.getString("bgpath", null)
+        bgDim = sp.getFloat("dim", 0.25f)
+        bgBlurDp = sp.getInt("blur", 0)
+        bgBrightness = sp.getFloat("bright", 1f)
+        bgSpeed = sp.getFloat("speed", 1f)
+        loader = enumOf("loader", LoaderKind.GOOGLE_DOTS)
+        accentOverride = if (sp.contains("accent")) sp.getLong("accent", 0L) else null
+        radiusOverrideDp = if (sp.contains("radius")) sp.getInt("radius", 28) else null
+        density = enumOf("density", DensityStyle.COMFORTABLE)
+        font = enumOf("font", FontStyleId.SYSTEM)
+        textScale = if (sp.contains("tscale")) sp.getFloat("tscale", 1f) else null
+        alphaUser = sp.getBoolean("alphauser", false)
+        activeSkinId = sp.getString("active_skin_id", null)
+        useSkinWallpaper = sp.getBoolean("skin_wallpaper", true)
+        autoHideBars = sp.getBoolean("v3_autohide", true)
+        showFullSinglePaneButton = sp.getBoolean("v3_singlepane_btn", true)
+        doubleConfirmDelete = sp.getBoolean("v3_double_del", true)
+        slideToConfirmDelete = sp.getBoolean("v3_slide_del", true)
+        permanentDeleteWarning = sp.getBoolean("v3_perm_warn", true)
+        openWithAdvancedActions = sp.getBoolean("v3_openwith_adv", true)
+        showTopBarFilters = sp.getBoolean("v3_topbar_filters", true)
+        showQuickCompareSync = sp.getBoolean("v3_compare_sync", true)
+        uiGlassMode = sp.getString("v3_glass_mode", "glass") ?: "glass"
+        dialogBgOpacity = sp.getFloat("v3_dlg_bg_op", 0.94f)
+        dialogScrimOpacity = sp.getFloat("v3_dlg_scrim_op", 0.48f)
+        dialogCornerRadius = sp.getInt("v3_dlg_radius", 16)
+        dialogFineBorder = sp.getBoolean("v3_dlg_border", true)
+        notifMode = sp.getString("v3_notif_mode", "island") ?: "island"
+        showTopBarTaskLoader = sp.getBoolean("v3_task_loader", true)
+        notifDurationSec = sp.getInt("v3_notif_dur", 3)
+        wallpaperOpacity = sp.getFloat("v3_wall_op", 0.28f)
+        customSkinIconsEnabled = sp.getBoolean("v3_skin_icons", true)
+        SkinManager.clearIconCache()
+        refreshSkins()
+    }
+
+    fun applySkin(skinId: String): Boolean {
+        val loaded = SkinManager.loadSkin(appContext, skinId) ?: return false
+        SkinManager.clearIconCache()
+        activeSkinId = loaded.id
+        activeSkin = loaded
+        save()
+        return true
+    }
+
+    fun clearSkin() {
+        SkinManager.clearIconCache()
+        activeSkinId = null
+        activeSkin = null
+        save()
+    }
+
+    fun deleteSkin(skinId: String): Boolean {
+        val ok = SkinManager.deleteSkin(appContext, skinId)
+        if (activeSkinId == skinId) {
+            activeSkinId = null
+            activeSkin = null
+        }
+        installedSkins = SkinManager.listInstalledSkins(appContext)
+        save()
+        return ok
+    }
+
+    fun setSkinWallpaperEnabled(enabled: Boolean) {
+        useSkinWallpaper = enabled
+        save()
+    }
+
+    fun setV3Setting(key: String, value: Any) {
+        when (key) {
+            "autohide" -> autoHideBars = value as Boolean
+            "singlepane_btn" -> showFullSinglePaneButton = value as Boolean
+            "double_del" -> doubleConfirmDelete = value as Boolean
+            "slide_del" -> slideToConfirmDelete = value as Boolean
+            "perm_warn" -> permanentDeleteWarning = value as Boolean
+            "openwith_adv" -> openWithAdvancedActions = value as Boolean
+            "topbar_filters" -> showTopBarFilters = value as Boolean
+            "compare_sync" -> showQuickCompareSync = value as Boolean
+            "glass_mode" -> uiGlassMode = value as String
+            "dlg_bg_op" -> dialogBgOpacity = (value as Number).toFloat()
+            "dlg_scrim_op" -> dialogScrimOpacity = (value as Number).toFloat()
+            "dlg_radius" -> dialogCornerRadius = (value as Number).toInt()
+            "dlg_border" -> dialogFineBorder = value as Boolean
+            "notif_mode" -> notifMode = value as String
+            "task_loader" -> showTopBarTaskLoader = value as Boolean
+            "notif_dur" -> notifDurationSec = (value as Number).toInt()
+            "wall_op" -> wallpaperOpacity = (value as Number).toFloat()
+            "skin_icons" -> customSkinIconsEnabled = value as Boolean
+        }
+        save()
+    }
+
     // ------------------------------------------------------------------ simpan
     private fun save() {
         sp.edit().apply {
@@ -216,6 +374,26 @@ class NxThemeStore(context: Context) : ThemeSettings {
             radiusOverrideDp?.let { putInt("radius", it) } ?: remove("radius")
             textScale?.let { putFloat("tscale", it) } ?: remove("tscale")
             putBoolean("alphauser", alphaUser)
+            activeSkinId?.let { putString("active_skin_id", it) } ?: remove("active_skin_id")
+            putBoolean("skin_wallpaper", useSkinWallpaper)
+            putBoolean("v3_autohide", autoHideBars)
+            putBoolean("v3_singlepane_btn", showFullSinglePaneButton)
+            putBoolean("v3_double_del", doubleConfirmDelete)
+            putBoolean("v3_slide_del", slideToConfirmDelete)
+            putBoolean("v3_perm_warn", permanentDeleteWarning)
+            putBoolean("v3_openwith_adv", openWithAdvancedActions)
+            putBoolean("v3_topbar_filters", showTopBarFilters)
+            putBoolean("v3_compare_sync", showQuickCompareSync)
+            putString("v3_glass_mode", uiGlassMode)
+            putFloat("v3_dlg_bg_op", dialogBgOpacity)
+            putFloat("v3_dlg_scrim_op", dialogScrimOpacity)
+            putInt("v3_dlg_radius", dialogCornerRadius)
+            putBoolean("v3_dlg_border", dialogFineBorder)
+            putString("v3_notif_mode", notifMode)
+            putBoolean("v3_task_loader", showTopBarTaskLoader)
+            putInt("v3_notif_dur", notifDurationSec)
+            putFloat("v3_wall_op", wallpaperOpacity)
+            putBoolean("v3_skin_icons", customSkinIconsEnabled)
         }.apply()
     }
 

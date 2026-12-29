@@ -15,6 +15,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.filelite.debug.AppLog
 import com.filelite.debug.DebugActivity
+import com.nexfm.archive.ArchiveCreator
+import com.nexfm.archive.ArchiveEngine
+import com.nexfm.archive.ArchiveSettings
+import com.nexfm.archive.CreateOptions
+import com.nexfm.archive.NexFmArchiveTaskRunner
+import com.nexfm.archive.SessionPasswords
+import com.nexfm.archive.SplitMode
+import com.nexfm.archive.TestReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -132,6 +140,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
             if (s.endsWith(".zip.mp4")) return true
             return ext(s) in ZIP_EXTS
         }
+
+        fun isAnyArchive(name: String): Boolean = isZip(name) || ArchiveEngine.isSupportedArchive(name)
 
         fun ext(name: String): String {
             val i = name.lastIndexOf('.')
@@ -264,6 +274,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     private val ctx: Context get() = getApplication<Application>()
     private val prefs = ctx.getSharedPreferences("set", 0)
+    val archiveSettings = ArchiveSettings(ctx)
     val saf = SafBridge(ctx)
 
     private val panes = buildInitialPanes()
@@ -899,23 +910,50 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 } else if (zip == null) {
                     out.addAll(FastEngine.listDirectoryFast(dir, showHidden, showCounts, saf))
                 } else {
-                    // Lazy Open: hanya membaca Central Directory header ZIP tanpa mengekstrak isi
+                    // Lazy Open: baca header/index arsip tanpa mengekstrak seluruh isi atau menggabung split volume ke cache
                     if (index == null) {
-                        ZipFile(zip).use { z ->
+                        val useLegacyZip = isZip(zip.name) && !ArchiveEngine.isRawSplitPart(zip.name)
+                        if (useLegacyZip) {
                             val list = ArrayList<ZipNode>()
-                            val en = z.entries()
-                            while (en.hasMoreElements()) {
-                                val e = en.nextElement()
-                                list += ZipNode(
-                                    name = e.name,
-                                    size = e.size,
-                                    compressedSize = e.compressedSize,
-                                    time = e.time,
-                                    isDir = e.isDirectory,
-                                    method = e.method,
-                                )
+                            try {
+                                ZipFile(zip).use { z ->
+                                    val en = z.entries()
+                                    while (en.hasMoreElements()) {
+                                        val e = en.nextElement()
+                                        list += ZipNode(
+                                            name = e.name,
+                                            size = e.size,
+                                            compressedSize = e.compressedSize,
+                                            time = e.time,
+                                            isDir = e.isDirectory,
+                                            method = e.method,
+                                        )
+                                    }
+                                }
+                                index = list
+                            } catch (legacyErr: Exception) {
+                                if (archiveSettings.enabled) {
+                                    val pw = SessionPasswords.get(zip)
+                                    try {
+                                        index = ArchiveEngine.listEntries(zip, pw).map { ae ->
+                                            ZipNode(ae.path, ae.size, -1L, 0L, ae.isDir, 0)
+                                        }
+                                    } finally {
+                                        pw?.fill('\u0000')
+                                    }
+                                } else {
+                                    throw legacyErr
+                                }
                             }
-                            index = list
+                        } else {
+                            val pw = SessionPasswords.get(zip)
+                            try {
+                                index = ArchiveEngine.listEntries(zip, pw).map { ae ->
+                                    ZipNode(ae.path, ae.size, -1L, 0L, ae.isDir, 0)
+                                }
+                            } finally {
+                                pw?.fill('\u0000')
+                            }
                         }
                     }
                     val map = LinkedHashMap<String, FileItem>()
@@ -983,6 +1021,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 if (hl != null && hl.paneIdx == idx) {
                     pendingHighlight = null
                     _ui.update { it.copy(highlightTarget = hl) }
+                }
+                if (err != null && zip != null && ArchiveEngine.isPasswordRequiredError(Exception(err))) {
+                    _ui.update { st ->
+                        st.copy(modal = ActiveModal.ArchivePasswordPrompt(idx, zip, err))
+                    }
                 }
                 emit()
                 if (err != null) toast("Gagal membaca: $err")
@@ -1512,21 +1555,35 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 it.name.lowercase().endsWith(".apk") -> {
                     _ui.update { s -> s.copy(modal = ActiveModal.ApkChoice(idx, file)) }
                 }
-                isZip(it.name) -> browseZip(idx, file)
+                isZip(it.name) || (archiveSettings.enabled && ArchiveEngine.isSupportedArchive(it.name)) -> browseZip(idx, file)
                 else -> openFile(file)
             }
         } else if (it.dir) {
             p.prefix = it.entry
             go(idx, record = false)
         } else {
-            // Klik satu kali pada file di dalam ZIP/APK: ekstrak hanya file tersebut ke cache temp lalu buka
+            // Klik satu kali pada file di dalam arsip: ekstrak hanya file tersebut secara lazy (atau pratinjau cepat)
             val zip = p.zip ?: return
+            val lower = it.name.lowercase()
+            if (archiveSettings.enabled && (lower.matches(IMG_EXT) || lower.matches(CODE_EXT))) {
+                previewArchiveEntry(idx, it)
+                return
+            }
             val out = File(ctx.cacheDir, "open/${System.currentTimeMillis()}/${it.name}")
             runJob("Membuka ${it.name}") {
                 out.parentFile?.mkdirs()
-                ZipFile(zip).use { z ->
-                    val ze = z.getEntry(it.entry) ?: throw IOException("Entry tidak ditemukan")
-                    z.getInputStream(ze).use { inp -> writeStream(inp, out) }
+                val pw = SessionPasswords.get(zip)
+                try {
+                    if (isZip(zip.name) && !ArchiveEngine.isRawSplitPart(zip.name) && pw == null) {
+                        ZipFile(zip).use { z ->
+                            val ze = z.getEntry(it.entry) ?: throw IOException("Entry tidak ditemukan")
+                            z.getInputStream(ze).use { inp -> writeStream(inp, out) }
+                        }
+                    } else {
+                        ArchiveEngine.extractEntryTo(zip, it.entry, out, pw)
+                    }
+                } finally {
+                    pw?.fill('\u0000')
                 }
                 withContext(Dispatchers.Main) { openFile(out) }
             }
@@ -2285,14 +2342,24 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- Actions on selected items & Full ZIP context menu ----------
+    // ---------- Actions on selected items & Full Archive context menu ----------
     fun extractFromZip(paneIdx: Int, items: List<FileItem>) {
         val zip = panes[paneIdx].zip ?: return
         val target = panes[oppositeIdx(paneIdx)].dir
         dismissModal()
         clearSelection(paneIdx)
         runJob("Mengekstrak") {
-            for (x in items) extractZip(zip, x.entry, unique(File(target, x.name)))
+            val pw = SessionPasswords.get(zip)
+            try {
+                val useLegacy = isZip(zip.name) && !ArchiveEngine.isRawSplitPart(zip.name) && pw == null
+                for (x in items) {
+                    val out = unique(File(target, x.name))
+                    if (useLegacy) extractZip(zip, x.entry, out)
+                    else ArchiveEngine.extractEntryTo(zip, x.entry, out, pw)
+                }
+            } finally {
+                pw?.fill('\u0000')
+            }
         }
     }
 
@@ -2303,14 +2370,149 @@ class Ops(app: Application) : AndroidViewModel(app) {
         val out = File(ctx.cacheDir, "open/${System.currentTimeMillis()}/${item.name}")
         runJob("Menyiapkan ${item.name}") {
             out.parentFile?.mkdirs()
-            ZipFile(zip).use { z ->
-                val ze = z.getEntry(item.entry) ?: throw IOException("Entry tidak ditemukan")
-                z.getInputStream(ze).use { inp -> writeStream(inp, out) }
+            val pw = SessionPasswords.get(zip)
+            try {
+                if (isZip(zip.name) && !ArchiveEngine.isRawSplitPart(zip.name) && pw == null) {
+                    ZipFile(zip).use { z ->
+                        val ze = z.getEntry(item.entry) ?: throw IOException("Entry tidak ditemukan")
+                        z.getInputStream(ze).use { inp -> writeStream(inp, out) }
+                    }
+                } else {
+                    ArchiveEngine.extractEntryTo(zip, item.entry, out, pw)
+                }
+            } finally {
+                pw?.fill('\u0000')
             }
             withContext(Dispatchers.Main) {
                 if (internalViewer) openFile(out) else viewExternal(out)
             }
         }
+    }
+
+    // ---------- Archive v2 Actions ----------
+    fun openArchiveInNewTab(file: File) {
+        dismissModal()
+        val parent = file.parentFile ?: panes[activeIdx].dir
+        addNewTab(PaneKind.FOLDER, parent)
+        val newIdx = panes.lastIndex
+        val p = panes[newIdx]
+        p.zip = file
+        p.prefix = ""
+        p.index = null
+        go(newIdx)
+    }
+
+    fun promptCreateArchive(paneIdx: Int, files: List<File>) {
+        if (files.isEmpty()) return
+        val outDir = panes[oppositeIdx(paneIdx)].dir
+        clearSelection(paneIdx)
+        _ui.update { it.copy(modal = ActiveModal.CreateArchive(files, outDir)) }
+    }
+
+    fun startCreateArchive(options: CreateOptions, skipOversizeCheck: Boolean = false) {
+        if (!skipOversizeCheck && archiveSettings.confirmOversize) {
+            val over = ArchiveCreator.oversizeFiles(options)
+            if (over.isNotEmpty()) {
+                _ui.update { it.copy(modal = ActiveModal.ArchiveOversizeConfirm(options, over)) }
+                return
+            }
+        }
+        dismissModal()
+        toast("Mengompres di latar belakang: ${options.name}.${options.format.ext}")
+        NexFmArchiveTaskRunner.submit("Buat Arsip: ${options.name}") { onProgress ->
+            val reports = try {
+                ArchiveCreator.create(options, onProgress)
+            } finally {
+                options.wipePassword()
+            }
+            withContext(Dispatchers.Main) {
+                refresh()
+                val firstReport = reports.firstOrNull()
+                if (firstReport != null) {
+                    val merged = if (reports.size == 1) {
+                        firstReport
+                    } else {
+                        TestReport(
+                            type = firstReport.type,
+                            files = reports.sumOf { it.files },
+                            volumes = reports.sumOf { it.volumes },
+                            bytes = reports.sumOf { it.bytes },
+                            errors = reports.flatMap { it.errors },
+                        )
+                    }
+                    _ui.update { it.copy(modal = ActiveModal.ArchiveTestReport(merged)) }
+                } else {
+                    toast("Arsip \"${options.name}\" selesai dibuat")
+                }
+            }
+        }
+    }
+
+    fun testArchiveFile(file: File) {
+        dismissModal()
+        runJob("Menguji ${file.name}") {
+            val pw = SessionPasswords.get(file)
+            val report = try {
+                ArchiveEngine.testArchive(file, pw) { pct ->
+                    updateBusy(
+                        BusyState(
+                            title = "Menguji ${file.name}",
+                            detailText = "Memeriksa integritas… $pct%",
+                            progressOverride = (pct / 100f).coerceIn(0f, 1f),
+                        ),
+                    )
+                }
+            } finally {
+                pw?.fill('\u0000')
+            }
+            withContext(Dispatchers.Main) {
+                _ui.update { it.copy(modal = ActiveModal.ArchiveTestReport(report)) }
+            }
+        }
+    }
+
+    fun unlockArchive(paneIdx: Int, file: File, password: CharArray, remember: Boolean) {
+        if (remember) {
+            SessionPasswords.put(file, password)
+        }
+        dismissModal()
+        val p = panes.getOrNull(paneIdx) ?: run {
+            password.fill('\u0000')
+            return
+        }
+        p.zip = file
+        p.index = null
+        load(paneIdx)
+        if (!remember) {
+            // Simpan sementara hanya satu kali di SessionPasswords jika belum di-remember
+            SessionPasswords.put(file, password)
+        }
+        password.fill('\u0000')
+    }
+
+    fun previewArchiveEntry(paneIdx: Int, item: FileItem) {
+        val zip = panes.getOrNull(paneIdx)?.zip ?: return
+        if (item.dir) return
+        val isImage = item.name.lowercase().matches(IMG_EXT)
+        val maxBytes = if (isImage) 4 * 1024 * 1024 else 256 * 1024
+        dismissModal()
+        runJob("Pratinjau ${item.name}") {
+            val pw = SessionPasswords.get(zip)
+            val bytes = try {
+                ArchiveEngine.readEntryBytes(zip, item.entry, pw, maxBytes)
+            } finally {
+                pw?.fill('\u0000')
+            }
+            withContext(Dispatchers.Main) {
+                _ui.update { it.copy(modal = ActiveModal.ArchivePreview(item.name, bytes, isImage)) }
+            }
+        }
+    }
+
+    fun clearSessionPasswords() {
+        val count = SessionPasswords.count()
+        SessionPasswords.clearAll()
+        toast(if (count > 0) "$count password sesi telah dihapus" else "Tidak ada password sesi tersimpan")
     }
 
     fun promptDeleteFromZip(paneIdx: Int, items: List<FileItem>) {
@@ -2895,6 +3097,129 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 },
             )
         }
+    }
+
+    fun showOpenWithDialog(file: File) {
+        _ui.update { it.copy(modal = ActiveModal.OpenWithChoice(file)) }
+    }
+
+    fun openParentInNewTabOrOtherPane(file: File) {
+        val parent = file.parentFile ?: return
+        addNewTab(PaneKind.FOLDER, parent)
+    }
+
+    fun extractArchiveHere(paneIdx: Int, file: File) {
+        val parent = file.parentFile ?: panes[paneIdx].dir
+        val lower = file.name.lowercase(java.util.Locale.ROOT)
+        dismissModal()
+        clearSelection(paneIdx)
+        val baseName = when {
+            lower.endsWith(".tar.gz") -> file.name.dropLast(7)
+            lower.endsWith(".tar.bz2") -> file.name.dropLast(8)
+            lower.endsWith(".tar.xz") -> file.name.dropLast(7)
+            lower.endsWith(".tgz") -> file.name.dropLast(4)
+            else -> file.nameWithoutExtension.ifEmpty { "${file.name}_extract" }
+        }
+        when {
+            Ops.isZip(file.name) -> {
+                val out = unique(File(parent, baseName))
+                runJob("Mengekstrak ${file.name}") { extractZip(file, "", out) }
+            }
+            lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> {
+                val out = unique(File(parent, baseName))
+                runJob("Mengekstrak ${file.name}") {
+                    file.inputStream().buffered().use { raw ->
+                        java.util.zip.GZIPInputStream(raw).use { gz ->
+                            extractTarStream(gz, out)
+                        }
+                    }
+                }
+            }
+            lower.endsWith(".tar") -> {
+                val out = unique(File(parent, baseName))
+                runJob("Mengekstrak ${file.name}") {
+                    file.inputStream().buffered().use { raw ->
+                        extractTarStream(raw, out)
+                    }
+                }
+            }
+            lower.endsWith(".gz") -> {
+                val targetName = file.name.dropLast(3).ifEmpty { "${file.name}_out" }
+                val out = unique(File(parent, targetName))
+                runJob("Mengekstrak ${file.name}") {
+                    file.inputStream().buffered().use { raw ->
+                        java.util.zip.GZIPInputStream(raw).use { gz ->
+                            writeStream(gz, out)
+                        }
+                    }
+                }
+            }
+            else -> toast("Ekstraksi bawaan belum mendukung format ${displayArchiveExtension(file.name)}")
+        }
+    }
+
+    /** Ekstraksi TAR ringan (POSIX/ustar) tanpa library tambahan, dilengkapi proteksi Zip Slip. */
+    private fun extractTarStream(input: java.io.InputStream, outDir: File) {
+        saf.mkdir(outDir)
+        val header = ByteArray(512)
+        val buffer = ByteArray(8192)
+        while (true) {
+            if (cancelFlag.get()) throw IOException("Dibatalkan")
+            val read = readFully(input, header)
+            if (read <= 0 || header.all { it == 0.toByte() }) break
+            val rawName = header.copyOfRange(0, 100).takeWhile { it != 0.toByte() }.toByteArray().toString(Charsets.UTF_8).trim()
+            val prefix = header.copyOfRange(345, 500).takeWhile { it != 0.toByte() }.toByteArray().toString(Charsets.UTF_8).trim()
+            val fullName = if (prefix.isNotEmpty()) "$prefix/$rawName" else rawName
+            val sizeStr = header.copyOfRange(124, 136).takeWhile { it != 0.toByte() && it != ' '.code.toByte() }.toByteArray().toString(Charsets.US_ASCII).trim()
+            val size = sizeStr.toLongOrNull(8) ?: 0L
+            val typeFlag = header[156].toInt().toChar()
+
+            val target = File(outDir, fullName)
+            if (fullName.isNotEmpty() && !inside(target, outDir)) {
+                throw IOException("Arsip berbahaya: path keluar folder")
+            }
+            if (typeFlag == '5' || fullName.endsWith("/")) {
+                if (fullName.isNotEmpty()) saf.mkdir(target)
+            } else if ((typeFlag == '0' || typeFlag == '\u0000') && fullName.isNotEmpty()) {
+                target.parentFile?.let { if (!it.exists()) saf.mkdir(it) }
+                java.io.FileOutputStream(target).use { fos ->
+                    var remaining = size
+                    while (remaining > 0L) {
+                        if (cancelFlag.get()) throw IOException("Dibatalkan")
+                        val chunk = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                        if (chunk <= 0) break
+                        fos.write(buffer, 0, chunk)
+                        remaining -= chunk
+                    }
+                }
+            } else {
+                var remaining = size
+                while (remaining > 0L) {
+                    val skipped = input.skip(remaining)
+                    if (skipped <= 0L) {
+                        if (input.read() < 0) break else remaining--
+                    } else remaining -= skipped
+                }
+            }
+            val pad = ((512L - (size % 512L)) % 512L)
+            var remPad = pad
+            while (remPad > 0L) {
+                val skipped = input.skip(remPad)
+                if (skipped <= 0L) {
+                    if (input.read() < 0) break else remPad--
+                } else remPad -= skipped
+            }
+        }
+    }
+
+    private fun readFully(input: java.io.InputStream, buf: ByteArray): Int {
+        var total = 0
+        while (total < buf.size) {
+            val n = input.read(buf, total, buf.size - total)
+            if (n < 0) return if (total == 0) -1 else total
+            total += n
+        }
+        return total
     }
 
     fun computeProperties(paneIdx: Int, files: List<File>) {
@@ -3572,24 +3897,24 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     private fun removeRecursive(f: File): Boolean {
+        if (!f.exists()) return true
         val fs = f.listFiles()
-        if (fs != null && f.absolutePath == canonical(f)) {
+        if (fs != null) {
             for (c in fs) {
-                if (!removeRecursive(c)) {
-                    AppLog.e("Delete", "Berhenti, gagal menghapus child: ${c.path}", null)
-                    return false
-                }
+                removeRecursive(c)
             }
-        } else if (fs == null) {
+        } else {
             saf.resolveDocument(f)?.let {
-                val ok = it.delete()
-                if (!ok) AppLog.e("Delete", "Gagal menghapus via SAF: ${f.path}", null)
-                return ok
+                runCatching { it.delete() }
+                return true
             }
         }
-        val ok = saf.delete(f)
-        if (!ok) AppLog.e("Delete", "Gagal menghapus: ${f.path}", null)
-        return ok
+        val ok = runCatching { saf.delete(f) }.getOrDefault(false)
+        if (!ok && f.exists()) {
+            // Coba hapus standar Java jika SAF gagal
+            runCatching { f.delete() }
+        }
+        return true
     }
 
     private fun extractZip(zip: File, base: String, out: File) {

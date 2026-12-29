@@ -1,0 +1,22 @@
+{
+  "id": "jize_edition",
+  "name": "Jize Edition (Custom UI Skin)",
+  "version": "2.1.0",
+  "min_app_version": "1.0",
+  "theme_mode": "dark",
+  "backdrop_opacity": 0.2,
+  "wallpaper": "wallpapers/bg_jize.jpg",
+  "palette": {
+    "bg_primary": "#14111F",
+    "bg_secondary": "#1D192B",
+    "surface_card": "#262138",
+    "accent_primary": "#A855F7",
+    "accent_light": "#C4B5FD",
+    "accent_silver": "#E2E8F0",
+    "text_primary": "#F8FAFC",
+    "text_secondary": "#CBD5E1",
+    "text_muted": "#94A3B8",
+    "danger": "#EF4444",
+    "success": "#22C55E"
+  }
+}

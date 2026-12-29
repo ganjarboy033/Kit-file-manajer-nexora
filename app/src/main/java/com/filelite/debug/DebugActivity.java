@@ -6,6 +6,7 @@ import android.content.*;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -23,11 +24,14 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 public class DebugActivity extends Activity {
-    private static final int BG = Color.parseColor("#14141A");
-    private static final int CARD = Color.parseColor("#E61E1E24");
-    private static final int ACCENT = Color.parseColor("#B69DF8");
-    private static final int TEXT = Color.parseColor("#F1F1F5");
-    private static final int MUTED = Color.parseColor("#A1A1B2");
+    private int bgColor;
+    private int cardColor;
+    private int accentColor;
+    private int textColor;
+    private int mutedColor;
+    private int btnBgColor;
+    private int strokeColor;
+    private int onAccentColor;
 
     private LinearLayout body;
     private char level = 'D';
@@ -36,19 +40,46 @@ public class DebugActivity extends Activity {
         c.startActivity(new Intent(c, DebugActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
+    private boolean isDarkTheme() {
+        String mode = getSharedPreferences("nexora_theme_v2", MODE_PRIVATE).getString("dark", "SYSTEM");
+        if ("DARK".equals(mode)) return true;
+        if ("LIGHT".equals(mode)) return false;
+        int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return uiMode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void loadThemeColors() {
+        boolean dark = isDarkTheme();
+        bgColor = dark ? Color.parseColor("#0D1118") : Color.parseColor("#CFD6E2");
+        cardColor = dark ? Color.parseColor("#EB1A2130") : Color.parseColor("#F5F4F7FC");
+        accentColor = dark ? Color.parseColor("#8FA3F6") : Color.parseColor("#4F6BED");
+        textColor = dark ? Color.parseColor("#EEF2FB") : Color.parseColor("#141A26");
+        mutedColor = dark ? Color.parseColor("#9AA6BF") : Color.parseColor("#566178");
+        btnBgColor = dark ? Color.parseColor("#232C3F") : Color.parseColor("#E3E9F3");
+        strokeColor = dark ? Color.parseColor("#33FFFFFF") : Color.parseColor("#26141A26");
+        SharedPreferences sp = getSharedPreferences("nexora_theme_v2", MODE_PRIVATE);
+        if (sp.contains("accent")) {
+            long custom = sp.getLong("accent", 0x4F6BEDL) & 0xFFFFFFL;
+            accentColor = (int) (0xFF000000L | custom);
+        }
+        double lum = (0.299 * Color.red(accentColor) + 0.587 * Color.green(accentColor) + 0.114 * Color.blue(accentColor)) / 255.0;
+        onAccentColor = lum > 0.55 ? Color.parseColor("#101018") : Color.WHITE;
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        loadThemeColors();
         AppLog.init(this);
         setTitle("NexFM Debug Panel");
 
         LinearLayout root = column();
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(bgColor);
         root.setFitsSystemWindows(true);
         root.setPadding(24, 18, 24, 18);
 
         TextView header = new TextView(this);
         header.setText("NexFM Debug Panel");
-        header.setTextColor(TEXT);
+        header.setTextColor(textColor);
         header.setTextSize(18);
         header.setTypeface(Typeface.DEFAULT_BOLD);
         header.setPadding(4, 4, 4, 12);
@@ -79,7 +110,7 @@ public class DebugActivity extends Activity {
 
         body = column();
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(roundBox(CARD, 28));
+        scroll.setBackground(roundBox(cardColor, 28));
         scroll.setPadding(18, 18, 18, 18);
         scroll.addView(body);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -382,7 +413,7 @@ public class DebugActivity extends Activity {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(radius);
-        d.setStroke(2, Color.parseColor("#33FFFFFF"));
+        d.setStroke(2, strokeColor);
         return d;
     }
 
@@ -391,8 +422,8 @@ public class DebugActivity extends Activity {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(12);
-        b.setTextColor(accent ? Color.parseColor("#14141A") : TEXT);
-        b.setBackground(roundBox(accent ? ACCENT : Color.parseColor("#2A2A35"), 22));
+        b.setTextColor(accent ? onAccentColor : textColor);
+        b.setBackground(roundBox(accent ? accentColor : btnBgColor, 22));
         b.setPadding(28, 12, 28, 12);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -404,7 +435,7 @@ public class DebugActivity extends Activity {
     private void text(String s) {
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextColor(s.startsWith("Status") || s.startsWith("Launch") ? ACCENT : MUTED);
+        t.setTextColor(s.startsWith("Status") || s.startsWith("Launch") ? accentColor : mutedColor);
         t.setTextIsSelectable(true);
         t.setTextSize(11.5f);
         t.setTypeface(Typeface.MONOSPACE);

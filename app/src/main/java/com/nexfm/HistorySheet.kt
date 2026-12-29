@@ -147,7 +147,7 @@ fun DraggableHistoryBookmarkSheet(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = if (showHeightSlider) 0.18f else 0.42f))
+                    .background(t.scrim.copy(alpha = if (showHeightSlider) 0.18f else 0.42f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -326,8 +326,8 @@ fun DraggableHistoryBookmarkSheet(
                                 }
                                 if (activeGroup != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Hapus grup \"${activeGroup.name}\"", color = Color(0xFFEF4444), fontSize = mt.dropdownTextSp) },
-                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFEF4444), modifier = Modifier.size(mt.dropdownIconSize)) },
+                                        text = { Text("Hapus grup \"${activeGroup.name}\"", color = t.error, fontSize = mt.dropdownTextSp) },
+                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = t.error, modifier = Modifier.size(mt.dropdownIconSize)) },
                                         contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                         onClick = {
                                             showMenu = false
@@ -589,8 +589,8 @@ fun DraggableHistoryBookmarkSheet(
                                                             )
                                                         }
                                                         DropdownMenuItem(
-                                                            text = { Text("Hapus", color = Color(0xFFEF4444), fontSize = mt.dropdownTextSp) },
-                                                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFEF4444), modifier = Modifier.size(mt.dropdownIconSize)) },
+                                                            text = { Text("Hapus", color = t.error, fontSize = mt.dropdownTextSp) },
+                                                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = t.error, modifier = Modifier.size(mt.dropdownIconSize)) },
                                                             contentPadding = PaddingValues(horizontal = mt.dropdownPadH, vertical = mt.dropdownPadV),
                                                             onClick = {
                                                                 rowMenu = false

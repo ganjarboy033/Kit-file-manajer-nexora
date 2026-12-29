@@ -256,13 +256,13 @@ private fun IslandBar(items: List<NxTabItem>, selected: Int, showLabels: Boolean
     val t = Nx.tokens
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.shadow(12.dp, CircleShape, clip = false).clip(CircleShape).background(Color(0xFF0B0B10)).padding(6.dp).animateContentSize(),
+            Modifier.shadow(12.dp, CircleShape, clip = false).clip(CircleShape).background(t.palette.surface.copy(alpha = 0.96f)).padding(6.dp).animateContentSize(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items.forEachIndexed { i, item ->
                 val sel = i == selected
                 val bg by animateColorAsState(if (sel) t.accent else Color.Transparent, label = "bg")
-                val fg = if (sel) t.onAccent else Color.White.copy(alpha = 0.66f)
+                val fg = if (sel) t.onAccent else t.palette.muted
                 Row(
                     Modifier.height(46.dp).clip(CircleShape).background(bg).pressable { onSelect(i) }
                         .padding(horizontal = if (sel) 18.dp else 14.dp).animateContentSize(),

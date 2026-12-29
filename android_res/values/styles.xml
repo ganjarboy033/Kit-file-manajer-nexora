@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.GZManager.Jize" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gz_bg_primary</item>
+        <item name="android:statusBarColor">@color/gz_bg_secondary</item>
+        <item name="android:navigationBarColor">@color/gz_bg_secondary</item>
+        <item name="android:colorAccent">@color/gz_accent_primary</item>
+        <item name="android:textColorPrimary">@color/gz_text_primary</item>
+        <item name="android:textColorSecondary">@color/gz_text_secondary</item>
+    </style>
+</resources>

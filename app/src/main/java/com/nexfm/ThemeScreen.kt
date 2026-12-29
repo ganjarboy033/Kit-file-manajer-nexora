@@ -1,5 +1,8 @@
 package com.nexfm
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,20 +24,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyOff
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import com.nexfm.archive.ArchiveSettings
+import com.nexfm.archive.SessionPasswords
+import com.nexfm.archive.SplitMode
 import com.nexfm.ui.background.rememberBackgroundPhotoPicker
 import com.nexfm.ui.command.NxCommandBar
 import com.nexfm.ui.command.NxRegistry
@@ -68,8 +89,13 @@ import com.nexfm.ui.theme.MotionLevel
 import com.nexfm.ui.theme.Nx
 import com.nexfm.ui.theme.NxCompact
 import com.nexfm.ui.theme.NxThemeStore
+import com.nexfm.ui.theme.SkinBackupManager
+import com.nexfm.ui.theme.SkinManifest
 import com.nexfm.ui.theme.ThemePack
 import com.nexfm.ui.theme.ThemePacks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -94,7 +120,144 @@ fun ThemeScreen(
 ) {
     val t = Nx.tokens
     val st = NxCompact.tokens.settings
+    val ctx = LocalContext.current
     val pickPhoto = rememberBackgroundPhotoPicker(store)
+    val scope = rememberCoroutineScope()
+    val archiveSettings = remember(ctx) { ArchiveSettings(ctx) }
+    var arcEnabled by remember { mutableStateOf(archiveSettings.enabled) }
+    var arcOversize by remember { mutableStateOf(archiveSettings.confirmOversize) }
+    var arcSplitMode by remember { mutableStateOf(archiveSettings.splitMode) }
+    var arcTestAfter by remember { mutableStateOf(archiveSettings.defaultTestAfter) }
+    var savedPwCount by remember { mutableStateOf(SessionPasswords.count()) }
+
+    var skinStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var skinToDelete by remember { mutableStateOf<SkinManifest?>(null) }
+    var confirmResetSkin by remember { mutableStateOf(false) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+
+    val skinZipPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            skinStatus = true to "Mengimpor & memvalidasi skin…"
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { store.importSkinWithReport(uri) }
+                skinStatus = result.fold(
+                    onSuccess = { true to it.summaryText() },
+                    onFailure = { false to (it.message ?: "Gagal mengimpor file ZIP skin") },
+                )
+            }
+        }
+    }
+
+    val exportSkinLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            skinStatus = true to "Mengekspor skin aktif…"
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { SkinBackupManager.exportActiveSkinZip(ctx, store, uri) }
+                skinStatus = result.fold(
+                    onSuccess = { true to it },
+                    onFailure = { false to (it.message ?: "Gagal mengekspor skin aktif") },
+                )
+            }
+        }
+    }
+
+    val backupAllLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            skinStatus = true to "Membuat backup tema & skin…"
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { SkinBackupManager.backupAllToZip(ctx, uri) }
+                skinStatus = result.fold(
+                    onSuccess = { true to it },
+                    onFailure = { false to (it.message ?: "Gagal membuat backup") },
+                )
+            }
+        }
+    }
+
+    val restoreBackupPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) pendingRestoreUri = uri
+    }
+
+    pendingRestoreUri?.let { targetUri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            containerColor = t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.75f, 1f)),
+            shape = RoundedCornerShape(store.dialogCornerRadius.dp),
+            title = { Text("Pulihkan Backup Tema & Skin?", color = t.palette.text, fontWeight = FontWeight.Bold) },
+            text = { Text("Pengaturan tema, pengaturan arsip, dan skin terpasang saat ini akan ditimpa dengan isi file backup. Lanjutkan?", color = t.palette.muted, fontSize = 13.sp) },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreUri = null }) { Text("Batal", color = t.palette.muted) }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestoreUri = null
+                    skinStatus = true to "Memulihkan backup…"
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            SkinBackupManager.restoreBackupFromZip(ctx, targetUri, store)
+                        }
+                        result.onSuccess { rep ->
+                            arcEnabled = archiveSettings.enabled
+                            arcOversize = archiveSettings.confirmOversize
+                            arcSplitMode = archiveSettings.splitMode
+                            arcTestAfter = archiveSettings.defaultTestAfter
+                            skinStatus = true to rep.summaryText()
+                        }.onFailure { err ->
+                            skinStatus = false to (err.message ?: "Gagal memulihkan backup")
+                        }
+                    }
+                }) { Text("Pulihkan", color = t.accent, fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    skinToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { skinToDelete = null },
+            containerColor = t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.75f, 1f)),
+            shape = RoundedCornerShape(store.dialogCornerRadius.dp),
+            title = { Text("Hapus skin?", color = t.palette.text, fontWeight = FontWeight.Bold) },
+            text = { Text("Hapus paket skin \"${target.name}\" dari penyimpanan internal aplikasi?", color = t.palette.muted, fontSize = 13.sp) },
+            dismissButton = {
+                TextButton(onClick = { skinToDelete = null }) { Text("Batal", color = t.palette.muted) }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.deleteSkin(target.id)
+                    skinStatus = true to "Skin \"${target.name}\" telah dihapus"
+                    skinToDelete = null
+                }) { Text("Hapus", color = t.error, fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
+
+    if (confirmResetSkin) {
+        AlertDialog(
+            onDismissRequest = { confirmResetSkin = false },
+            containerColor = t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.75f, 1f)),
+            shape = RoundedCornerShape(store.dialogCornerRadius.dp),
+            title = { Text("Reset ke Tema Bawaan?", color = t.palette.text, fontWeight = FontWeight.Bold) },
+            text = { Text("Nonaktifkan custom skin aktif dan kembali ke tema bawaan NexFM. Skin yang sudah terpasang tetap disimpan di daftar.", color = t.palette.muted, fontSize = 13.sp) },
+            dismissButton = {
+                TextButton(onClick = { confirmResetSkin = false }) { Text("Batal", color = t.palette.muted) }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.clearSkin()
+                    skinStatus = true to "Kembali ke tema bawaan NexFM"
+                    confirmResetSkin = false
+                }) { Text("Reset", color = t.accent, fontWeight = FontWeight.Bold) }
+            },
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -180,6 +343,319 @@ fun ThemeScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        item { SectionHead("Custom Skin (ZIP)") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, tint = t.accent, modifier = Modifier.size(20.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = store.activeSkin?.let { "Aktif: ${it.name} v${it.version}" } ?: "Tidak ada skin kustom aktif",
+                                color = t.palette.text,
+                                fontSize = st.titleSp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Muat paket .zip dengan skin_manifest.json (ikon & wallpaper opsional)",
+                                color = t.palette.muted,
+                                fontSize = st.subSp,
+                            )
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassSurface(
+                            modifier = Modifier.weight(1f),
+                            strong = true,
+                            onClick = {
+                                skinZipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                            },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = t.accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Impor Skin (.zip)", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                        GlassSurface(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (store.activeSkin != null) confirmResetSkin = true
+                                else skinStatus = true to "Sudah menggunakan tema bawaan"
+                            },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = t.palette.muted, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Reset Default", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassSurface(
+                            modifier = Modifier.weight(1f).testTag("export_skin_btn"),
+                            onClick = {
+                                val slug = store.activeSkin?.id ?: "nexfm_skin"
+                                exportSkinLauncher.launch("${slug}_export.zip")
+                            },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = t.accent, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(5.dp))
+                                Text("Ekspor Skin", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                        GlassSurface(
+                            modifier = Modifier.weight(1f).testTag("backup_theme_btn"),
+                            onClick = {
+                                backupAllLauncher.launch("nexfm_backup.nexskin.zip")
+                            },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Backup, contentDescription = null, tint = t.accent, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(5.dp))
+                                Text("Backup Semua", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                        GlassSurface(
+                            modifier = Modifier.weight(1f).testTag("restore_theme_btn"),
+                            onClick = {
+                                restoreBackupPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                            },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Restore, contentDescription = null, tint = t.accent, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(5.dp))
+                                Text("Pulihkan", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    CompactSettingsToggleRow(
+                        title = "Gunakan ikon skin kustom",
+                        subtitle = "Otomatis fallback ke ikon bawaan bila aset SVG/PNG kosong",
+                        checked = store.customSkinIconsEnabled,
+                        onCheckedChange = { store.setV3Setting("skin_icons", it) },
+                    )
+
+                    if (store.activeSkin?.wallpaperFile != null) {
+                        CompactSettingsToggleRow(
+                            title = "Wallpaper bawaan skin",
+                            subtitle = "Tampilkan latar dari folder wallpapers/ dengan opacity rendah",
+                            checked = store.useSkinWallpaper,
+                            onCheckedChange = { store.setSkinWallpaperEnabled(it) },
+                        )
+                        Text(
+                            "Opasitas wallpaper skin: ${(store.wallpaperOpacity * 100).roundToInt()}%",
+                            color = t.palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Slider(
+                            value = store.wallpaperOpacity,
+                            onValueChange = { store.setV3Setting("wall_op", it) },
+                            valueRange = 0.05f..0.75f,
+                        )
+                    }
+
+                    skinStatus?.let { (ok, msg) ->
+                        Text(
+                            text = msg,
+                            color = if (ok) t.success else t.error,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    if (store.installedSkins.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Skin Terpasang (${store.installedSkins.size})", color = t.palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            store.installedSkins.forEach { skin ->
+                                val isActive = store.activeSkinId == skin.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isActive) t.accent.copy(alpha = 0.16f) else t.palette.variant.copy(alpha = 0.35f))
+                                        .border(1.dp, if (isActive) t.accent else Color.Transparent, RoundedCornerShape(12.dp))
+                                        .pressable {
+                                            store.applySkin(skin.id)
+                                            skinStatus = true to "Skin \"${skin.name}\" diterapkan"
+                                        }
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = skin.name,
+                                            color = if (isActive) t.accent else t.palette.text,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val extras = buildList {
+                                            add("v${skin.version}")
+                                            skin.themeMode?.let { add(it) }
+                                            if (skin.iconsDir != null) add("ikon")
+                                            if (skin.wallpaperFile != null) add("wallpaper")
+                                        }.joinToString(" · ")
+                                        Text(extras, color = t.palette.muted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (isActive) {
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Skin aktif", tint = t.accent, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { skinToDelete = skin }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus skin ${skin.name}", tint = t.error, modifier = Modifier.size(19.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionHead("Arsip & Keamanan (v2)") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    CompactSettingsToggleRow(
+                        title = "Engine Arsip v2 (Lazy & Multi-Format)",
+                        subtitle = "Jelajahi ZIP, 7z, TAR(.gz/.bz2/.xz), dan split .001 tanpa ekstrak penuh",
+                        checked = arcEnabled,
+                        onCheckedChange = {
+                            arcEnabled = it
+                            archiveSettings.enabled = it
+                        },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Konfirmasi file oversize (Arsip Mandiri)",
+                        subtitle = "Tampilkan dialog 3 opsi saat file lebih besar dari batas volume",
+                        checked = arcOversize,
+                        onCheckedChange = {
+                            arcOversize = it
+                            archiveSettings.confirmOversize = it
+                        },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Uji arsip otomatis setelah kompresi",
+                        subtitle = "Default centang verifikasi CRC/integritas saat membuat arsip baru",
+                        checked = arcTestAfter,
+                        onCheckedChange = {
+                            arcTestAfter = it
+                            archiveSettings.defaultTestAfter = it
+                        },
+                    )
+                    Text("Mode Split Default", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SplitMode.entries.forEach { mode ->
+                            val sel = arcSplitMode == mode
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sel) t.accent else t.palette.variant.copy(alpha = 0.5f))
+                                    .pressable {
+                                        arcSplitMode = mode
+                                        archiveSettings.splitMode = mode
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (mode == SplitMode.RAW) "Split .001" else "Arsip Mandiri",
+                                    color = if (sel) t.onAccent else t.palette.text,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                    GlassSurface(
+                        modifier = Modifier.fillMaxWidth().testTag("clear_session_pw_btn"),
+                        onClick = {
+                            val n = SessionPasswords.count()
+                            SessionPasswords.clearAll()
+                            savedPwCount = 0
+                            skinStatus = true to if (n > 0) "$n password sesi dihapus dari memori" else "Tidak ada password sesi tersimpan"
+                        },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.KeyOff, contentDescription = null, tint = t.error, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text(
+                                "Hapus Password Sesi ($savedPwCount tersimpan)",
+                                color = t.palette.text,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionHead("Kustomisasi Dialog & Glass UI") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    Text("Opasitas latar dialog: ${(store.dialogBgOpacity * 100).roundToInt()}%", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = store.dialogBgOpacity,
+                        onValueChange = { store.setV3Setting("dlg_bg_op", it) },
+                        valueRange = 0.70f..1.0f,
+                    )
+                    Text("Opasitas scrim belakang: ${(store.dialogScrimOpacity * 100).roundToInt()}%", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = store.dialogScrimOpacity,
+                        onValueChange = { store.setV3Setting("dlg_scrim_op", it) },
+                        valueRange = 0.15f..0.85f,
+                    )
+                    Text("Radius sudut dialog: ${store.dialogCornerRadius} dp", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = store.dialogCornerRadius.toFloat(),
+                        onValueChange = { store.setV3Setting("dlg_radius", it.roundToInt()) },
+                        valueRange = 6f..28f,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Border tipis pada dialog",
+                        subtitle = "Tambahkan garis tepi halus agar kontras di atas latar kaca gelap",
+                        checked = store.dialogFineBorder,
+                        onCheckedChange = { store.setV3Setting("dlg_border", it) },
+                    )
                 }
             }
         }
