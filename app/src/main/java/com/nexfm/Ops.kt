@@ -76,6 +76,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         private const val KEY_FEAT_SAVE_SEARCH_HIST = "feat_save_search_history"
         private const val KEY_FEAT_WILDCARD = "feat_wildcard_search"
         private const val KEY_FEAT_DEBUG_LOG = "feat_debug_logging"
+        private const val KEY_FEAT_AUTO_RGB = "feat_auto_rgb_highlight"
         private const val KEY_FEAT_COMPACT_MASTER = "feat_compact_ui_master"
         private const val KEY_FEAT_COMPACT_DRAWER = "feat_compact_drawer"
         private const val KEY_FEAT_COMPACT_MENUS_OLD = "feat_compact_menus_dialogs"
@@ -321,6 +322,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             saveSearchHistory = prefs.getBoolean(KEY_FEAT_SAVE_SEARCH_HIST, true),
             wildcardSearch = prefs.getBoolean(KEY_FEAT_WILDCARD, true),
             debugLoggingEnabled = prefs.getBoolean(KEY_FEAT_DEBUG_LOG, true),
+            autoRgbHighlight = prefs.getBoolean(KEY_FEAT_AUTO_RGB, true),
             compactUiMaster = master,
             compactDrawer = drawer,
             compactMenusPopups = menusPopups,
@@ -640,6 +642,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun setAutoHideBars(enabled: Boolean) {
         densityConfig = densityConfig.copy(autoHideBars = enabled)
         saveDensity()
+        try {
+            ctx.getSharedPreferences("nexora_theme_v2", Context.MODE_PRIVATE)
+                .edit().putBoolean("autohide_bars", enabled).apply()
+        } catch (_: Throwable) {}
     }
 
     fun setFullScreen(enabled: Boolean) {
@@ -697,6 +703,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             .putBoolean(KEY_FEAT_SAVE_SEARCH_HIST, featureSettings.saveSearchHistory)
             .putBoolean(KEY_FEAT_WILDCARD, featureSettings.wildcardSearch)
             .putBoolean(KEY_FEAT_DEBUG_LOG, featureSettings.debugLoggingEnabled)
+            .putBoolean(KEY_FEAT_AUTO_RGB, featureSettings.autoRgbHighlight)
             .putBoolean(KEY_FEAT_COMPACT_MASTER, featureSettings.compactUiMaster)
             .putBoolean(KEY_FEAT_COMPACT_DRAWER, featureSettings.compactDrawer)
             .putBoolean(KEY_FEAT_COMPACT_MENUS_POPUPS, featureSettings.compactMenusPopups)
@@ -748,6 +755,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
         featureSettings = featureSettings.copy(debugLoggingEnabled = enabled)
         saveFeatureSettings()
         if (enabled) AppLog.i("Settings", "Debug panel & file logging diaktifkan")
+    }
+
+    fun setAutoRgbHighlight(enabled: Boolean) {
+        featureSettings = featureSettings.copy(autoRgbHighlight = enabled)
+        saveFeatureSettings()
     }
 
     private fun updateCompact(transform: (FeatureSettings) -> FeatureSettings) {

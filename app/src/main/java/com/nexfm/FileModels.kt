@@ -114,6 +114,7 @@ data class FeatureSettings(
     val saveSearchHistory: Boolean = true,
     val wildcardSearch: Boolean = true,
     val debugLoggingEnabled: Boolean = true,
+    val autoRgbHighlight: Boolean = true,
     val compactUiMaster: Boolean = false,
     val compactDrawer: Boolean = false,
     val compactMenusPopups: Boolean = false,

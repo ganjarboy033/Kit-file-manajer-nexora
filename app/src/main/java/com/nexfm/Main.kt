@@ -287,7 +287,7 @@ class Main : ComponentActivity() {
                     val superCompactTopBar = ui.densityConfig.superCompactMode || ui.fullScreen || ui.featureSettings.compactTopBarTabs
                     val superCompactBottomBar = ui.densityConfig.superCompactMode || ui.fullScreen || ui.featureSettings.compactBottomBatchTools
                     val superCompactBars = superCompactTopBar
-                    val autoHideEnabled = store.autoHideBars
+                    val autoHideEnabled = store.autoHideBars && ui.densityConfig.autoHideBars
                     val hideTopByScroll = barsHiddenByScroll && autoHideEnabled && !inSelection && (store.autoHideTarget == "both" || store.autoHideTarget == "top")
                     val hideBottomByScroll = barsHiddenByScroll && autoHideEnabled && !inSelection && (store.autoHideTarget == "both" || store.autoHideTarget == "bottom")
                     val showTopBar = !hideTopByScroll
@@ -389,6 +389,7 @@ class Main : ComponentActivity() {
                                         highlight = ui.highlightTarget,
                                         densityConfig = ui.densityConfig,
                                         showDirInfo = ui.featureSettings.showDirInfo,
+                                        autoRgbHighlight = ui.featureSettings.autoRgbHighlight,
                                         compactLandscape = compactLandscape,
                                         superCompactBar = superCompactBars,
                                         fullScreen = ui.fullScreen,
@@ -427,6 +428,7 @@ class Main : ComponentActivity() {
                                                 highlight = ui.highlightTarget,
                                                 densityConfig = ui.densityConfig,
                                                 showDirInfo = ui.featureSettings.showDirInfo,
+                                                autoRgbHighlight = ui.featureSettings.autoRgbHighlight,
                                                 compactLandscape = compactLandscape,
                                                 superCompactBar = superCompactBars,
                                                 fullScreen = ui.fullScreen,
@@ -488,6 +490,8 @@ class Main : ComponentActivity() {
                                 onSetCompactTopBarTabs = { ops.setCompactTopBarTabs(it) },
                                 onSetCompactBottomBatchTools = { ops.setCompactBottomBatchTools(it) },
                                 onSetCompactSettingsList = { ops.setCompactSettingsList(it) },
+                                onSetAutoHideBars = { ops.setAutoHideBars(it) },
+                                onSetAutoRgbHighlight = { ops.setAutoRgbHighlight(it) },
                                 onBack = { showTheme = false },
                                 modifier = Modifier.weight(1f),
                             )
@@ -864,6 +868,7 @@ private fun PaneCard(
     highlight: HighlightTarget?,
     densityConfig: UiDensityConfig,
     showDirInfo: Boolean,
+    autoRgbHighlight: Boolean = true,
     compactLandscape: Boolean,
     superCompactBar: Boolean,
     fullScreen: Boolean,
@@ -963,15 +968,19 @@ private fun PaneCard(
         }
     }
 
-    // Smooth scroll ke item yang ditemukan + sorotan kedip RGB selama 3.5 detik
-    LaunchedEffect(highlight?.token, pane.items) {
+    // Smooth scroll ke item yang ditemukan + sorotan kedip RGB selama 3.5 detik (bisa dinonaktifkan di setelan)
+    LaunchedEffect(highlight?.token, pane.items, autoRgbHighlight) {
         if (highlight != null && highlight.paneIdx == pane.index) {
             val idx = pane.items.indexOfFirst { it.key == highlight.itemKey }
             if (idx >= 0) {
-                activeRgbKey = highlight.itemKey
+                if (autoRgbHighlight) {
+                    activeRgbKey = highlight.itemKey
+                }
                 listState.animateScrollToItem(idx)
-                delay(3600L)
-                activeRgbKey = null
+                if (autoRgbHighlight) {
+                    delay(3600L)
+                    activeRgbKey = null
+                }
                 ops.clearHighlight()
             }
         }

@@ -137,7 +137,9 @@ import com.nexfm.archive.OversizeConfirmDialog
 import com.nexfm.archive.SplitMode
 import com.nexfm.archive.TestReportDialog
 import com.nexfm.archive.nexoraArcStyle
+import androidx.compose.material.icons.rounded.UnfoldMore
 import com.nexfm.ui.components.GlassSurface
+import com.nexfm.ui.components.pressable
 import com.nexfm.ui.loaders.NxLoader
 import com.nexfm.ui.theme.Nx
 import com.nexfm.ui.theme.NxCompact
@@ -897,6 +899,17 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 }
                             }
                             item {
+                                val autoHideOn = ui.densityConfig.autoHideBars && store.autoHideBars
+                                ModalRow(
+                                    Icons.Rounded.UnfoldMore,
+                                    if (autoHideOn) "Auto-Hide Bar saat Scroll (Aktif)" else "Auto-Hide Bar saat Scroll (Mati)",
+                                ) {
+                                    val next = !autoHideOn
+                                    store.setV3Setting("autohide", next)
+                                    ops.setAutoHideBars(next)
+                                }
+                            }
+                            item {
                                 ModalRow(
                                     Icons.Rounded.Tune,
                                     "Pengaturan NexFM",
@@ -1038,7 +1051,13 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                     Text("Auto-hide bar saat scroll", color = t.palette.text, fontSize = 12.sp)
                                     Text("Sembunyikan header & tab bar saat scroll ke bawah", color = t.palette.muted, fontSize = 10.sp)
                                 }
-                                Switch(checked = dc.autoHideBars, onCheckedChange = { ops.setAutoHideBars(it) })
+                                Switch(
+                                    checked = dc.autoHideBars && store.autoHideBars,
+                                    onCheckedChange = {
+                                        store.setV3Setting("autohide", it)
+                                        ops.setAutoHideBars(it)
+                                    },
+                                )
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Tampilkan jumlah item folder", color = t.palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -1140,6 +1159,86 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 checked = fs.compactSettingsList,
                                 onCheckedChange = { ops.setCompactSettingsList(it) },
                                 indented = true,
+                            )
+
+                            Text("NAVIGASI, SCROLL FULLSCREEN & FITUR OTOMATIS", color = t.accent, fontSize = st.subSp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = st.sectionHeadTopPad))
+                            FeatureSwitchRow(
+                                title = "Auto-Hide Bar saat Scroll",
+                                subtitle = "Gulir ke bawah sembunyikan bar, gulir ke atas memunculkannya kembali",
+                                checked = ui.densityConfig.autoHideBars && store.autoHideBars,
+                                onCheckedChange = {
+                                    store.setV3Setting("autohide", it)
+                                    ops.setAutoHideBars(it)
+                                },
+                            )
+                            if (ui.densityConfig.autoHideBars && store.autoHideBars) {
+                                Text("Target bar yang disembunyikan", color = t.palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("both" to "Atas & Bawah", "top" to "Atas saja", "bottom" to "Bawah saja").forEach { (id, lbl) ->
+                                        val sel = store.autoHideTarget == id
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .height(34.dp)
+                                                .clip(CircleShape)
+                                                .background(if (sel) t.accent else t.palette.variant.copy(alpha = 0.5f))
+                                                .pressable { store.setV3Setting("autohide_target", id) },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(lbl, color = if (sel) t.onAccent else t.palette.text, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+                                Text("Sensitivitas scroll: ${store.autoHideSensitivityPx} px", color = t.palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Slider(
+                                    value = store.autoHideSensitivityPx.toFloat(),
+                                    onValueChange = { store.setV3Setting("autohide_sens", it.roundToInt()) },
+                                    valueRange = 16f..96f,
+                                )
+                            }
+                            FeatureSwitchRow(
+                                title = "Ikon Full Single-Panel di Tab",
+                                subtitle = "Perluas panel aktif jadi 100% lebar layar lalu kembalikan ke Dual-Pane",
+                                checked = store.showFullSinglePaneButton,
+                                onCheckedChange = { store.setV3Setting("single_pane_btn", it) },
+                            )
+                            FeatureSwitchRow(
+                                title = "Sorotan Kedip RGB Otomatis",
+                                subtitle = "Animasi kedip RGB saat menemukan berkas/pencarian",
+                                checked = fs.autoRgbHighlight,
+                                onCheckedChange = { ops.setAutoRgbHighlight(it) },
+                            )
+                            FeatureSwitchRow(
+                                title = "Buka Hasil Analisis di Tab Baru",
+                                subtitle = "Buka hasil ukuran folder & sampah di tab penuh",
+                                checked = store.openResultsInTab,
+                                onCheckedChange = { store.setV3Setting("open_results_tab", it) },
+                            )
+                            FeatureSwitchRow(
+                                title = "Hitung Isi Folder Otomatis",
+                                subtitle = "Tampilkan jumlah berkas & folder di samping nama direktori",
+                                checked = ui.densityConfig.showFolderCounts,
+                                onCheckedChange = { ops.setShowFolderCounts(it) },
+                            )
+
+                            Text("MESIN ARSIP & PROSES BACKGROUND", color = t.accent, fontSize = st.subSp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = st.sectionHeadTopPad))
+                            FeatureSwitchRow(
+                                title = "Bolehkan Perkecil (Minimize) Proses",
+                                subtitle = "Sembunyikan dialog proses besar ke ikon lingkaran top bar",
+                                checked = store.allowMinimizeTasks,
+                                onCheckedChange = { store.setV3Setting("allow_minimize", it) },
+                            )
+                            FeatureSwitchRow(
+                                title = "Mesin Arsip Paralel (Fast Engine)",
+                                subtitle = "Gunakan multi-threading & buffer besar untuk kompresi/ekstraksi",
+                                checked = store.fastEngineParallel,
+                                onCheckedChange = { store.setV3Setting("fast_engine", it) },
+                            )
+                            FeatureSwitchRow(
+                                title = "Preview Cepat Teks & Gambar Arsip",
+                                subtitle = "Buka berkas di dalam arsip secara lazy tanpa ekstrak penuh",
+                                checked = store.archivePreviewEnabled,
+                                onCheckedChange = { store.setV3Setting("archive_preview", it) },
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

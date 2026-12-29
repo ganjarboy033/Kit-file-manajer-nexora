@@ -115,6 +115,8 @@ fun ThemeScreen(
     onSetCompactTopBarTabs: (Boolean) -> Unit = {},
     onSetCompactBottomBatchTools: (Boolean) -> Unit = {},
     onSetCompactSettingsList: (Boolean) -> Unit = {},
+    onSetAutoHideBars: (Boolean) -> Unit = {},
+    onSetAutoRgbHighlight: (Boolean) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -652,7 +654,10 @@ fun ThemeScreen(
                         title = "Auto-Hide Bar saat Scroll",
                         subtitle = "Gulir ke bawah menyembunyikan bar, gulir sedikit ke atas memunculkannya kembali",
                         checked = store.autoHideBars,
-                        onCheckedChange = { store.setV3Setting("autohide", it) },
+                        onCheckedChange = {
+                            store.setV3Setting("autohide", it)
+                            onSetAutoHideBars(it)
+                        },
                     )
                     if (store.autoHideBars) {
                         Text("Target bar yang disembunyikan", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -702,6 +707,12 @@ fun ThemeScreen(
                         subtitle = "Tampilkan tombol Buka di Tab Hasil dengan pilih banyak & aksi lengkap",
                         checked = store.openResultsInTab,
                         onCheckedChange = { store.setV3Setting("results_tab", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Sorotan Kedip RGB Otomatis",
+                        subtitle = "Animasi kedip warna saat item ditemukan dari pencarian",
+                        checked = featureSettings.autoRgbHighlight,
+                        onCheckedChange = onSetAutoRgbHighlight,
                     )
                 }
             }
@@ -764,7 +775,7 @@ fun ThemeScreen(
                 Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
                     Text("Mode notifikasi", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("island" to "Island", "snackbar" to "Snackbar", "dialog" to "Dialog", "toast" to "Toast").forEach { (id, lbl) ->
+                        listOf("island" to "Island", "snackbar" to "Snackbar", "dialog" to "Dialog", "toast" to "Toast", "off" to "Mati").forEach { (id, lbl) ->
                             val sel = store.notifMode == id
                             Box(
                                 Modifier
@@ -775,7 +786,7 @@ fun ThemeScreen(
                                     .pressable { store.setV3Setting("notif_mode", id) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(lbl, color = if (sel) t.onAccent else t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                Text(lbl, color = if (sel) t.onAccent else t.palette.text, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
                             }
                         }
                     }

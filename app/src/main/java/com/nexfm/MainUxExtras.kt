@@ -171,6 +171,10 @@ fun NexFmNotifHost(
 
     LaunchedEffect(message, notifMode, durationSec) {
         if (!message.isNullOrEmpty()) {
+            if (notifMode == "off") {
+                onDismiss()
+                return@LaunchedEffect
+            }
             if (notifMode == "toast") {
                 Toast.makeText(
                     ctx,
@@ -184,6 +188,8 @@ fun NexFmNotifHost(
             }
         }
     }
+
+    if (notifMode == "off") return
 
     if (notifMode == "dialog" && !message.isNullOrEmpty()) {
         AlertDialog(
