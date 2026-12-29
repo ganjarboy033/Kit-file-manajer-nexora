@@ -79,6 +79,12 @@ data class HistoryEntry(
     val timestamp: Long = System.currentTimeMillis(),
 )
 
+data class BookmarkGroup(
+    val id: String,
+    val name: String,
+    val paths: List<String> = emptyList(),
+)
+
 data class HighlightTarget(
     val paneIdx: Int,
     val itemKey: String,
@@ -200,6 +206,8 @@ data class OpsUi(
     val volumes: List<StorageVolumeInfo> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
     val bookmarks: List<String> = emptyList(),
+    val bookmarkGroups: List<BookmarkGroup> = emptyList(),
+    val historySheetHeightDp: Int = 380,
     val lastSearch: ActiveModal.SearchResults? = null,
     val highlightTarget: HighlightTarget? = null,
     val densityConfig: UiDensityConfig = UiDensityConfig(),

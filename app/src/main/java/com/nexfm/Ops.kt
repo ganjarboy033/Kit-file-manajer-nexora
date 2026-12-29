@@ -58,6 +58,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
         const val MR_HIST_REPLACE = "mr_hist_replace"
         private const val KEY_TABS_STATE = "tabs_state_v1"
         private const val KEY_ACTIVE_TAB = "active_tab_v1"
+        private const val KEY_BOOKMARK_GROUPS = "bookmark_groups_v1"
+        private const val KEY_HISTORY_SHEET_HEIGHT = "history_sheet_height_dp"
         private val CODE_EXT = Regex(".*\\.(txt|md|json|xml|yml|yaml|java|kt|js|ts|html|css|py|c|cpp|h|gradle|properties|ini|conf|log|csv|smali)$")
         private val SEARCH_EXT = Regex(".*\\.(txt|md|json|xml|yml|yaml|java|kt|js|ts|html|css|py|c|cpp|h|sh|gradle|properties|ini|conf|log|csv)$")
         private val IMG_EXT = Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp|svg|heic|avif)$")
@@ -234,6 +236,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
             volumes = saf.listVolumes(),
             history = loadHistory(),
             bookmarks = bookmarks().toList(),
+            bookmarkGroups = loadBookmarkGroups(),
+            historySheetHeightDp = prefs.getInt(KEY_HISTORY_SHEET_HEIGHT, 380).coerceIn(220, 680),
             densityConfig = densityConfig,
             fullScreen = fullScreen,
             mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
@@ -586,6 +590,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 globalFilter = globalFilter,
                 hasPermission = checkStoragePermission(),
                 bookmarks = bookmarks().toList(),
+                bookmarkGroups = loadBookmarkGroups(),
+                historySheetHeightDp = prefs.getInt(KEY_HISTORY_SHEET_HEIGHT, 380).coerceIn(220, 680),
                 densityConfig = densityConfig,
                 fullScreen = fullScreen,
                 mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
@@ -1396,14 +1402,30 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun bookmarkHere() {
+    fun bookmarkHere(groupId: String? = null) {
         val p = panes[activeIdx]
-        val marks = bookmarks()
-        marks.add(p.dir.path)
-        prefs.edit().putStringSet("marks", marks).apply()
-        dismissModal()
-        emit()
-        toast("Tersimpan di bookmark")
+        val path = p.dir.path
+        if (groupId == null) {
+            val marks = bookmarks()
+            marks.add(path)
+            prefs.edit().putStringSet("marks", marks).apply()
+            dismissModal()
+            emit()
+            toast("Tersimpan di bookmark")
+        } else {
+            val groups = loadBookmarkGroups().toMutableList()
+            val idx = groups.indexOfFirst { it.id == groupId }
+            if (idx >= 0) {
+                val g = groups[idx]
+                val updated = TreeSet(g.paths).apply { add(path) }.toList()
+                groups[idx] = g.copy(paths = updated)
+                saveBookmarkGroups(groups)
+                emit()
+                toast("Tersimpan di grup \"${g.name}\"")
+            } else {
+                bookmarkHere(null)
+            }
+        }
     }
 
     fun openPlaces() {
@@ -1444,6 +1466,113 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun bookmarks(): MutableSet<String> = TreeSet(prefs.getStringSet("marks", emptySet()) ?: emptySet())
+
+    fun loadBookmarkGroups(): List<BookmarkGroup> {
+        val raw = prefs.getString(KEY_BOOKMARK_GROUPS, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim()
+                    val name = obj.optString("name").trim()
+                    if (id.isEmpty() || name.isEmpty()) continue
+                    val pArr = obj.optJSONArray("paths")
+                    val paths = buildList {
+                        if (pArr != null) {
+                            for (j in 0 until pArr.length()) {
+                                val p = pArr.optString(j)
+                                if (p.isNotBlank()) add(p)
+                            }
+                        }
+                    }
+                    add(BookmarkGroup(id = id, name = name, paths = paths))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveBookmarkGroups(groups: List<BookmarkGroup>) {
+        val arr = JSONArray()
+        for (g in groups) {
+            val obj = JSONObject()
+            obj.put("id", g.id)
+            obj.put("name", g.name)
+            val pArr = JSONArray()
+            g.paths.forEach { pArr.put(it) }
+            obj.put("paths", pArr)
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_BOOKMARK_GROUPS, arr.toString()).apply()
+    }
+
+    fun addBookmarkGroup(rawName: String): String? {
+        val name = rawName.trim()
+        if (name.isEmpty()) {
+            toast("Nama grup tidak boleh kosong")
+            return null
+        }
+        val groups = loadBookmarkGroups().toMutableList()
+        if (groups.any { it.name.equals(name, ignoreCase = true) }) {
+            toast("Grup \"$name\" sudah ada")
+            return null
+        }
+        val id = "grp_${System.currentTimeMillis()}"
+        groups.add(BookmarkGroup(id = id, name = name, paths = emptyList()))
+        saveBookmarkGroups(groups)
+        emit()
+        toast("Grup \"$name\" ditambahkan")
+        return id
+    }
+
+    fun deleteBookmarkGroup(groupId: String) {
+        val groups = loadBookmarkGroups().toMutableList()
+        val removed = groups.firstOrNull { it.id == groupId } ?: return
+        groups.removeAll { it.id == groupId }
+        saveBookmarkGroups(groups)
+        emit()
+        toast("Grup \"${removed.name}\" dihapus")
+    }
+
+    fun removeBookmarkFromGroup(groupId: String, path: String) {
+        val groups = loadBookmarkGroups().toMutableList()
+        val idx = groups.indexOfFirst { it.id == groupId }
+        if (idx < 0) return
+        val g = groups[idx]
+        val updated = g.paths.filterNot { it == path }
+        if (updated.size != g.paths.size) {
+            groups[idx] = g.copy(paths = updated)
+            saveBookmarkGroups(groups)
+            emit()
+            toast("Bookmark dihapus dari \"${g.name}\"")
+        }
+    }
+
+    fun copyBookmarkToGroup(path: String, targetGroupId: String?) {
+        if (targetGroupId == null) {
+            val marks = bookmarks()
+            marks.add(path)
+            prefs.edit().putStringSet("marks", marks).apply()
+            emit()
+            toast("Disalin ke tab Bookmark")
+            return
+        }
+        val groups = loadBookmarkGroups().toMutableList()
+        val idx = groups.indexOfFirst { it.id == targetGroupId }
+        if (idx < 0) return
+        val g = groups[idx]
+        val updated = TreeSet(g.paths).apply { add(path) }.toList()
+        groups[idx] = g.copy(paths = updated)
+        saveBookmarkGroups(groups)
+        emit()
+        toast("Disalin ke grup \"${g.name}\"")
+    }
+
+    fun setHistorySheetHeightDp(dp: Int) {
+        val clamped = dp.coerceIn(220, 680)
+        prefs.edit().putInt(KEY_HISTORY_SHEET_HEIGHT, clamped).apply()
+        _ui.update { it.copy(historySheetHeightDp = clamped) }
+    }
 
     // ---------- History (Sejarah: folder, arsip, //SEARCH//) ----------
     private fun loadHistory(): List<HistoryEntry> {

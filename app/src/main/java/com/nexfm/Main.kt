@@ -21,10 +21,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -133,7 +135,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -143,7 +147,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -1528,12 +1535,12 @@ private fun MtBottomBar(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Tambah", tint = t.accent, modifier = Modifier.size(accentIconSize))
                     }
-                    IconButton(
-                        onClick = { ops.syncPanes() },
+                    DualSyncSearchButton(
+                        iconSize = barIconSize,
+                        onSync = { ops.syncPanes() },
+                        onSearch = { ops.promptSearch() },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sync"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = "Tukar & sinkron panel", tint = t.palette.text, modifier = Modifier.size(barIconSize))
-                    }
+                    )
                     IconButton(
                         onClick = onOpenHistorySheet,
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_places"),
@@ -1586,6 +1593,122 @@ private fun MtBottomBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DualSyncSearchButton(
+    iconSize: androidx.compose.ui.unit.Dp,
+    onSync: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val t = Nx.tokens
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current.density
+    val interactionSource = remember { MutableInteractionSource() }
+    val isLongPressRef = remember { AtomicBoolean(false) }
+
+    var showSearch by remember { mutableStateOf(false) }
+    val latestShowSearch by rememberUpdatedState(showSearch)
+    val latestOnSync by rememberUpdatedState(onSync)
+    val latestOnSearch by rememberUpdatedState(onSearch)
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2800L)
+            showSearch = !showSearch
+        }
+    }
+
+    val flipDeg by animateFloatAsState(
+        targetValue = if (showSearch) 180f else 0f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "dualSyncSearchFlip",
+    )
+    val showSearchFace = flipDeg > 90f
+    val desc = if (showSearch) {
+        "Cari file (tekan lama untuk pencarian langsung)"
+    } else {
+        "Tukar & sinkron panel (tekan lama untuk cari)"
+    }
+
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .indication(interactionSource, LocalIndication.current)
+            .semantics { contentDescription = desc }
+            .pointerInput(Unit) {
+                val longPressTimeoutMs = 500L
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isLongPressRef.set(false)
+                    val press = PressInteraction.Press(down.position)
+                    val pressJob = scope.launch { interactionSource.emit(press) }
+                    var releasedCleanly = false
+                    var movedOrConsumed = false
+                    val longPressJob = scope.launch {
+                        delay(longPressTimeoutMs)
+                        if (!releasedCleanly && !movedOrConsumed) {
+                            isLongPressRef.set(true)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showSearch = true
+                            latestOnSearch()
+                        }
+                    }
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) {
+                                movedOrConsumed = true
+                                break
+                            }
+                            if (!change.pressed) {
+                                releasedCleanly = true
+                                break
+                            }
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (hypot(dx.toDouble(), dy.toDouble()) > viewConfiguration.touchSlop) {
+                                movedOrConsumed = true
+                                break
+                            }
+                        }
+                    } finally {
+                        longPressJob.cancel()
+                        pressJob.cancel()
+                        scope.launch {
+                            if (releasedCleanly && !movedOrConsumed) {
+                                interactionSource.emit(PressInteraction.Release(press))
+                            } else {
+                                interactionSource.emit(PressInteraction.Cancel(press))
+                            }
+                        }
+                        if (releasedCleanly && !movedOrConsumed && !isLongPressRef.get()) {
+                            if (latestShowSearch) latestOnSearch() else latestOnSync()
+                        }
+                        isLongPressRef.set(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val faceAlpha = (abs(flipDeg - 90f) / 90f).coerceIn(0f, 1f)
+        Icon(
+            imageVector = if (showSearchFace) Icons.Rounded.Search else Icons.AutoMirrored.Rounded.CompareArrows,
+            contentDescription = null,
+            tint = if (showSearchFace) t.accent else t.palette.text,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    rotationY = if (showSearchFace) flipDeg - 180f else flipDeg
+                    alpha = faceAlpha
+                    cameraDistance = 12f * density
+                },
+        )
     }
 }
 
