@@ -31,9 +31,13 @@ data class RestoreReport(
 object SkinBackupManager {
     private const val THEME_PREFS = "nexora_theme_v2"
     private const val ARCHIVE_PREFS = "archive_prefs"
+    private const val SET_PREFS = "set"
+    private const val OPENWITH_PREFS = "openwith_prefs"
     private const val BACKUP_META = "nexora_backup_meta.json"
     private const val THEME_JSON = "backup_theme_prefs.json"
     private const val ARCHIVE_JSON = "backup_archive_prefs.json"
+    private const val SET_JSON = "backup_app_settings.json"
+    private const val OPENWITH_JSON = "backup_openwith_prefs.json"
     private const val MAX_RESTORE_BYTES = 80L * 1024L * 1024L
 
     private fun colorHex(c: Color): String = String.format(Locale.ROOT, "#%06X", c.toArgb() and 0xFFFFFF)
@@ -169,6 +173,8 @@ object SkinBackupManager {
             ?: throw IllegalStateException("Tidak dapat membuka tujuan file backup")
         val themeSp = app.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE)
         val archiveSp = app.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+        val setSp = app.getSharedPreferences(SET_PREFS, Context.MODE_PRIVATE)
+        val openWithSp = app.getSharedPreferences(OPENWITH_PREFS, Context.MODE_PRIVATE)
         val skinsRoot = SkinManager.skinsRoot(app)
         var skinFiles = 0
 
@@ -176,7 +182,7 @@ object SkinBackupManager {
             ZipOutputStream(BufferedOutputStream(rawOut, 32 * 1024)).use { zos ->
                 val meta = JSONObject().apply {
                     put("app", "NexFM")
-                    put("format_version", 1)
+                    put("format_version", 2)
                     put("created_at", System.currentTimeMillis())
                 }
                 zos.putNextEntry(ZipEntry(BACKUP_META))
@@ -189,6 +195,14 @@ object SkinBackupManager {
 
                 zos.putNextEntry(ZipEntry(ARCHIVE_JSON))
                 zos.write(serializePrefs(archiveSp).toString(2).toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry(SET_JSON))
+                zos.write(serializePrefs(setSp).toString(2).toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry(OPENWITH_JSON))
+                zos.write(serializePrefs(openWithSp).toString(2).toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
 
                 if (skinsRoot.isDirectory) {
@@ -261,6 +275,16 @@ object SkinBackupManager {
             if (archiveFile.isFile) {
                 val json = JSONObject(archiveFile.readText(Charsets.UTF_8))
                 archiveCount = applyPrefsJson(app.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE), json)
+            }
+            val setFile = File(tempDir, SET_JSON)
+            if (setFile.isFile) {
+                val json = JSONObject(setFile.readText(Charsets.UTF_8))
+                applyPrefsJson(app.getSharedPreferences(SET_PREFS, Context.MODE_PRIVATE), json)
+            }
+            val owFile = File(tempDir, OPENWITH_JSON)
+            if (owFile.isFile) {
+                val json = JSONObject(owFile.readText(Charsets.UTF_8))
+                applyPrefsJson(app.getSharedPreferences(OPENWITH_PREFS, Context.MODE_PRIVATE), json)
             }
 
             var skinsCount = 0

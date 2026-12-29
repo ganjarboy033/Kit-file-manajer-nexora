@@ -97,6 +97,12 @@ class NxThemeStore(context: Context) : ThemeSettings {
     override var notifDurationSec: Int by mutableStateOf(sp.getInt("v3_notif_dur", 3)); private set
     override var wallpaperOpacity: Float by mutableStateOf(sp.getFloat("v3_wall_op", 0.28f)); private set
     override var customSkinIconsEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_skin_icons", true)); private set
+    override var autoHideTarget: String by mutableStateOf(sp.getString("v3_autohide_target", "both") ?: "both"); private set
+    override var autoHideSensitivityPx: Int by mutableStateOf(sp.getInt("v3_autohide_sens", 36)); private set
+    override var allowMinimizeTasks: Boolean by mutableStateOf(sp.getBoolean("v3_allow_min_task", true)); private set
+    override var openResultsInTab: Boolean by mutableStateOf(sp.getBoolean("v3_results_tab", true)); private set
+    override var fastEngineParallel: Boolean by mutableStateOf(sp.getBoolean("v3_fast_engine", true)); private set
+    override var archivePreviewEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_arc_preview", true)); private set
 
     // ------------------------------------------------------------------ perintah
     fun run(command: String): NxRunResult {
@@ -299,6 +305,12 @@ class NxThemeStore(context: Context) : ThemeSettings {
         notifDurationSec = sp.getInt("v3_notif_dur", 3)
         wallpaperOpacity = sp.getFloat("v3_wall_op", 0.28f)
         customSkinIconsEnabled = sp.getBoolean("v3_skin_icons", true)
+        autoHideTarget = sp.getString("v3_autohide_target", "both") ?: "both"
+        autoHideSensitivityPx = sp.getInt("v3_autohide_sens", 36)
+        allowMinimizeTasks = sp.getBoolean("v3_allow_min_task", true)
+        openResultsInTab = sp.getBoolean("v3_results_tab", true)
+        fastEngineParallel = sp.getBoolean("v3_fast_engine", true)
+        archivePreviewEnabled = sp.getBoolean("v3_arc_preview", true)
         SkinManager.clearIconCache()
         refreshSkins()
     }
@@ -355,6 +367,12 @@ class NxThemeStore(context: Context) : ThemeSettings {
             "notif_dur" -> notifDurationSec = (value as Number).toInt()
             "wall_op" -> wallpaperOpacity = (value as Number).toFloat()
             "skin_icons" -> customSkinIconsEnabled = value as Boolean
+            "autohide_target" -> autoHideTarget = value as String
+            "autohide_sens" -> autoHideSensitivityPx = (value as Number).toInt()
+            "allow_min_task" -> allowMinimizeTasks = value as Boolean
+            "results_tab" -> openResultsInTab = value as Boolean
+            "fast_engine" -> fastEngineParallel = value as Boolean
+            "arc_preview" -> archivePreviewEnabled = value as Boolean
         }
         save()
     }
@@ -394,6 +412,12 @@ class NxThemeStore(context: Context) : ThemeSettings {
             putInt("v3_notif_dur", notifDurationSec)
             putFloat("v3_wall_op", wallpaperOpacity)
             putBoolean("v3_skin_icons", customSkinIconsEnabled)
+            putString("v3_autohide_target", autoHideTarget)
+            putInt("v3_autohide_sens", autoHideSensitivityPx)
+            putBoolean("v3_allow_min_task", allowMinimizeTasks)
+            putBoolean("v3_results_tab", openResultsInTab)
+            putBoolean("v3_fast_engine", fastEngineParallel)
+            putBoolean("v3_arc_preview", archivePreviewEnabled)
         }.apply()
     }
 

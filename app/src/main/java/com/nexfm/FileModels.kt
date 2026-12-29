@@ -217,6 +217,7 @@ sealed interface ActiveModal {
         val onConfirm: () -> Unit,
     ) : ActiveModal
     data class CreateArchive(val sources: List<File>, val outDir: File) : ActiveModal
+    data class ExtractArchive(val paneIdx: Int, val file: File, val initialOutDir: File) : ActiveModal
     data class ArchiveOversizeConfirm(val options: CreateOptions, val oversize: List<File>) : ActiveModal
     data class ArchiveTestReport(val report: TestReport) : ActiveModal
     data class ArchivePasswordPrompt(val paneIdx: Int, val archive: File, val errorHint: String? = null) : ActiveModal
@@ -247,4 +248,8 @@ data class OpsUi(
     val mrPatternHistory: List<String> = emptyList(),
     val mrFindHistory: List<String> = emptyList(),
     val mrReplaceHistory: List<String> = emptyList(),
+    val busyMinimized: Boolean = false,
+    val singlePaneIndex: Int? = null,
+    val compareMode: Boolean = false,
+    val quickFilter: String = "ALL",
 )

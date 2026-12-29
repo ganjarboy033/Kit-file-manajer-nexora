@@ -122,6 +122,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +132,7 @@ import com.nexfm.archive.ArchivePasswordDialog
 import com.nexfm.archive.ArchivePreviewDialog
 import com.nexfm.archive.ArchiveEngine
 import com.nexfm.archive.CreateArchiveDialog
+import com.nexfm.archive.ExtractArchiveDialog
 import com.nexfm.archive.OversizeConfirmDialog
 import com.nexfm.archive.SplitMode
 import com.nexfm.archive.TestReportDialog
@@ -174,7 +176,12 @@ fun OpposingActionIcon(
 }
 
 @Composable
-fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
+fun BusyOverlay(
+    state: BusyState,
+    allowMinimize: Boolean = true,
+    onMinimize: () -> Unit = {},
+    onCancel: () -> Unit,
+) {
     val t = Nx.tokens
     val dt = NxCompact.tokens.dialog
     val ctx = LocalContext.current
@@ -245,6 +252,14 @@ fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (allowMinimize) {
+                        TextButton(
+                            onClick = onMinimize,
+                            modifier = Modifier.testTag("busy_minimize_btn"),
+                        ) {
+                            Text("Sembunyikan", color = t.accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     TextButton(onClick = onCancel) {
                         Text("Batal", color = t.error, fontWeight = FontWeight.Bold)
                     }
@@ -264,6 +279,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
             file = modal.file,
             paneIdx = ui.activePane,
             ops = ops,
+            store = store,
             onDismiss = { ops.dismissModal() },
         )
         return
@@ -278,6 +294,19 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                 settings = ops.archiveSettings,
                 onClose = { ops.dismissModal() },
                 onStart = { opts -> ops.startCreateArchive(opts) },
+            )
+            return
+        }
+        is ActiveModal.ExtractArchive -> {
+            ExtractArchiveDialog(
+                s = arcStyle,
+                archiveFile = modal.file,
+                initialOutDir = modal.initialOutDir,
+                defaultIntoSubfolder = ops.archiveSettings.defaultExtractSubfolder,
+                onDismiss = { ops.dismissModal() },
+                onStart = { parentDir, folderName, intoSub, pw ->
+                    ops.startExtractArchive(modal.paneIdx, modal.file, parentDir, folderName, intoSub, pw)
+                },
             )
             return
         }
@@ -326,6 +355,16 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
         }
         else -> Unit
     }
+    if (modal is ActiveModal.DeleteDialog) {
+        SafeDeleteDialog(
+            files = modal.files,
+            inBin = modal.inBin,
+            store = store,
+            ops = ops,
+            onDismiss = { ops.dismissModal() },
+        )
+        return
+    }
     val t = Nx.tokens
     val ctx = LocalContext.current
 
@@ -360,10 +399,12 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                 when (modal) {
                     ActiveModal.None,
                     is ActiveModal.CreateArchive,
+                    is ActiveModal.ExtractArchive,
                     is ActiveModal.ArchiveOversizeConfirm,
                     is ActiveModal.ArchiveTestReport,
                     is ActiveModal.ArchivePasswordPrompt,
                     is ActiveModal.ArchivePreview,
+                    is ActiveModal.DeleteDialog,
                     -> Unit
 
                     is ActiveModal.ActionSheet -> {
@@ -1530,7 +1571,26 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            if (store.openResultsInTab && modal.entries.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        val list = modal.entries.map { e ->
+                                            FileItem(
+                                                name = e.file.name,
+                                                file = e.file,
+                                                dir = e.file.isDirectory,
+                                                size = e.bytes,
+                                                time = e.file.lastModified(),
+                                            )
+                                        }
+                                        ops.openFilesInResultsTab("Ukuran: ${modal.dir.name}", list, modal.dir)
+                                    },
+                                    modifier = Modifier.testTag("sizes_open_tab_btn"),
+                                ) { Text("Buka di Tab Hasil", color = t.accent, fontWeight = FontWeight.Bold) }
+                            } else {
+                                Spacer(Modifier.size(1.dp))
+                            }
                             TextButton(onClick = { ops.dismissModal() }) { Text("Tutup", color = t.accent, fontWeight = FontWeight.Bold) }
                         }
                     }
@@ -1555,7 +1615,24 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton(onClick = { ops.moveToTrash(modal.entries.map { it.file }) }) {
-                                Text("Bersihkan Semua", color = t.accent, fontWeight = FontWeight.Bold)
+                                Text("Bersihkan", color = t.accent, fontWeight = FontWeight.Bold)
+                            }
+                            if (store.openResultsInTab && modal.entries.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        val list = modal.entries.map { e ->
+                                            FileItem(
+                                                name = e.file.name,
+                                                file = e.file,
+                                                dir = e.file.isDirectory,
+                                                size = if (e.file.isFile) e.file.length() else 0L,
+                                                time = e.file.lastModified(),
+                                            )
+                                        }
+                                        ops.openFilesInResultsTab("Sampah (${modal.entries.size})", list, modal.root)
+                                    },
+                                    modifier = Modifier.testTag("junk_open_tab_btn"),
+                                ) { Text("Tab Hasil", color = t.accent, fontWeight = FontWeight.Bold) }
                             }
                             TextButton(onClick = {
                                 val pick = modal.entries.filterIndexed { i, _ -> checked[i] }.map { it.file }
@@ -1616,23 +1693,6 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                             Icon(Icons.Rounded.Delete, contentDescription = "Hapus bookmark", tint = t.palette.muted, modifier = Modifier.size(18.dp))
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    is ActiveModal.DeleteDialog -> {
-                        ModalTitle("Hapus ${modal.files.size} item")
-                        Text(
-                            if (modal.inBin) "Hapus permanen item ini?" else "Pindahkan ke tempat sampah atau hapus permanen?",
-                            color = t.palette.muted, fontSize = 13.sp,
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { ops.dismissModal() }) { Text("Batal", color = t.palette.muted) }
-                            TextButton(onClick = { ops.erasePermanent(modal.files) }) { Text("Permanen", color = t.error) }
-                            if (!modal.inBin) {
-                                TextButton(onClick = { ops.moveToTrash(modal.files) }) {
-                                    Text("Ke Sampah", color = t.accent, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

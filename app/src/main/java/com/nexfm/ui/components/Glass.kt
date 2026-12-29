@@ -38,7 +38,12 @@ fun GlassSurface(
 ) {
     val t = Nx.tokens
     val p = t.palette
-    val a = if (strong) (t.cardAlpha + 0.18f).coerceAtMost(0.96f) else t.cardAlpha
+    val effectiveAlpha = when (t.surface) {
+        SurfaceStyle.SOLID -> 1f
+        SurfaceStyle.TRANSPARENT -> (t.cardAlpha * 0.42f).coerceIn(0.08f, 0.55f)
+        else -> if (strong) (t.cardAlpha + 0.18f).coerceAtMost(0.96f) else t.cardAlpha
+    }
+    val a = effectiveAlpha
     val hi = if (t.isDark) 0.10f else 0.50f
 
     val styled: Modifier = when (t.surface) {

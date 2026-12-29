@@ -128,6 +128,7 @@ fun ThemeScreen(
     var arcOversize by remember { mutableStateOf(archiveSettings.confirmOversize) }
     var arcSplitMode by remember { mutableStateOf(archiveSettings.splitMode) }
     var arcTestAfter by remember { mutableStateOf(archiveSettings.defaultTestAfter) }
+    var arcExtractSub by remember { mutableStateOf(archiveSettings.defaultExtractSubfolder) }
     var savedPwCount by remember { mutableStateOf(SessionPasswords.count()) }
 
     var skinStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -575,6 +576,21 @@ fun ThemeScreen(
                             archiveSettings.defaultTestAfter = it
                         },
                     )
+                    CompactSettingsToggleRow(
+                        title = "Default ekstrak ke subfolder baru",
+                        subtitle = "Saat membuka dialog Ekstrak ke…, otomatis buat folder sesuai nama arsip",
+                        checked = arcExtractSub,
+                        onCheckedChange = {
+                            arcExtractSub = it
+                            archiveSettings.defaultExtractSubfolder = it
+                        },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Pratinjau cepat isi arsip",
+                        subtitle = "Lihat teks & gambar langsung dari dalam arsip tanpa ekstrak penuh",
+                        checked = store.archivePreviewEnabled,
+                        onCheckedChange = { store.setV3Setting("arc_preview", it) },
+                    )
                     Text("Mode Split Default", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SplitMode.entries.forEach { mode ->
@@ -628,10 +644,197 @@ fun ThemeScreen(
             }
         }
 
+        item { SectionHead("Panel, Scroll Fullscreen & Dual-Pane") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    CompactSettingsToggleRow(
+                        title = "Auto-Hide Bar saat Scroll",
+                        subtitle = "Gulir ke bawah menyembunyikan bar, gulir sedikit ke atas memunculkannya kembali",
+                        checked = store.autoHideBars,
+                        onCheckedChange = { store.setV3Setting("autohide", it) },
+                    )
+                    if (store.autoHideBars) {
+                        Text("Target bar yang disembunyikan", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("both" to "Atas & Bawah", "top" to "Atas saja", "bottom" to "Bawah saja").forEach { (id, lbl) ->
+                                val sel = store.autoHideTarget == id
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clip(CircleShape)
+                                        .background(if (sel) t.accent else t.palette.variant.copy(alpha = 0.5f))
+                                        .pressable { store.setV3Setting("autohide_target", id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(lbl, color = if (sel) t.onAccent else t.palette.text, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                        Text("Sensitivitas scroll: ${store.autoHideSensitivityPx} px", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = store.autoHideSensitivityPx.toFloat(),
+                            onValueChange = { store.setV3Setting("autohide_sens", it.roundToInt()) },
+                            valueRange = 16f..96f,
+                        )
+                    }
+                    CompactSettingsToggleRow(
+                        title = "Ikon Full Single-Panel di setiap tab",
+                        subtitle = "Perluas panel kiri atau kanan jadi 100% lebar layar lalu kembalikan ke Dual-Pane",
+                        checked = store.showFullSinglePaneButton,
+                        onCheckedChange = { store.setV3Setting("singlepane_btn", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Filter cepat Top Bar",
+                        subtitle = "Tampilkan chip Semua/Folder/File/Gambar/Video/Audio/Arsip/Dokumen",
+                        checked = store.showTopBarFilters,
+                        onCheckedChange = { store.setV3Setting("topbar_filters", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Compare & Sync Dual-Pane",
+                        subtitle = "Tampilkan tombol perbandingan isi & badge UNIK / UKUR antar panel",
+                        checked = store.showQuickCompareSync,
+                        onCheckedChange = { store.setV3Setting("compare_sync", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Hasil analisis & sampah setara tab penuh",
+                        subtitle = "Tampilkan tombol Buka di Tab Hasil dengan pilih banyak & aksi lengkap",
+                        checked = store.openResultsInTab,
+                        onCheckedChange = { store.setV3Setting("results_tab", it) },
+                    )
+                }
+            }
+        }
+
+        item { SectionHead("Keamanan Hapus (Safe Delete)") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    CompactSettingsToggleRow(
+                        title = "Konfirmasi ganda hapus permanen",
+                        subtitle = "Minta konfirmasi tahap ke-2 sebelum menghapus file selamanya",
+                        checked = store.doubleConfirmDelete,
+                        onCheckedChange = { store.setV3Setting("double_del", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Slide-to-Confirm hapus permanen",
+                        subtitle = "Wajib geser tombol ≥ 92% untuk menghindari salah sentuh hapus permanen",
+                        checked = store.slideToConfirmDelete,
+                        onCheckedChange = { store.setV3Setting("slide_del", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Peringatan merah hapus permanen",
+                        subtitle = "Tampilkan kotak peringatan warna error pada langkah konfirmasi akhir",
+                        checked = store.permanentDeleteWarning,
+                        onCheckedChange = { store.setV3Setting("perm_warn", it) },
+                    )
+                }
+            }
+        }
+
+        item { SectionHead("Buka dengan… (Open With)") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    CompactSettingsToggleRow(
+                        title = "Mode lanjutan Buka dengan…",
+                        subtitle = "Aktifkan cari, filter kategori, tekan lama (Default/Pin/Geser/Sembunyikan/Info)",
+                        checked = store.openWithAdvancedActions,
+                        onCheckedChange = { store.setV3Setting("openwith_adv", it) },
+                    )
+                    GlassSurface(
+                        modifier = Modifier.fillMaxWidth().testTag("settings_reset_openwith_btn"),
+                        onClick = {
+                            OpenWithPrefs.resetAll(ctx)
+                            skinStatus = true to "Urutan, pin, sembunyi & default Buka dengan… berhasil direset"
+                        },
+                    ) {
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                            Text("Reset Alat Tersembunyi, Urutan & Default", color = t.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionHead("Notifikasi, Antrean Tugas & Mesin") }
+        item {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
+                Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    Text("Mode notifikasi", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("island" to "Island", "snackbar" to "Snackbar", "dialog" to "Dialog", "toast" to "Toast").forEach { (id, lbl) ->
+                            val sel = store.notifMode == id
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sel) t.accent else t.palette.variant.copy(alpha = 0.5f))
+                                    .pressable { store.setV3Setting("notif_mode", id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(lbl, color = if (sel) t.onAccent else t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                    Text("Durasi notifikasi: ${store.notifDurationSec} detik", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = store.notifDurationSec.toFloat(),
+                        onValueChange = { store.setV3Setting("notif_dur", it.roundToInt()) },
+                        valueRange = 1f..8f,
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Loader melingkar & badge % di Top Bar",
+                        subtitle = "Tampilkan progres tugas berjalan di header; ketuk untuk membuka Antrean",
+                        checked = store.showTopBarTaskLoader,
+                        onCheckedChange = { store.setV3Setting("task_loader", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Izinkan Sembunyikan (Minimize proses)",
+                        subtitle = "Tampilkan tombol Sembunyikan pada dialog progres salin/pindah/ekstrak/kompres",
+                        checked = store.allowMinimizeTasks,
+                        onCheckedChange = { store.setV3Setting("allow_min_task", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Mesin File Cepat (Paralel)",
+                        subtitle = "Percepat pemindaian ukuran folder, pencarian & transfer multi-file",
+                        checked = store.fastEngineParallel,
+                        onCheckedChange = { store.setV3Setting("fast_engine", it) },
+                    )
+                }
+            }
+        }
+
         item { SectionHead("Kustomisasi Dialog & Glass UI") }
         item {
             GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(st.cardCorner)) {
                 Column(Modifier.padding(st.cardPad), verticalArrangement = Arrangement.spacedBy(st.rowSpacing)) {
+                    Text("Mode Kaca Permukaan", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            Triple("glass", "Glass", "glass"),
+                            Triple("solid", "Solid", "solid"),
+                            Triple("translucent", "Translucent", "transparent"),
+                        ).forEach { (id, lbl, surfaceSlug) ->
+                            val sel = store.uiGlassMode == id
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sel) t.accent else t.palette.variant.copy(alpha = 0.5f))
+                                    .pressable {
+                                        store.setV3Setting("glass_mode", id)
+                                        store.run("/surface $surfaceSlug")
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(lbl, color = if (sel) t.onAccent else t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
                     Text("Opasitas latar dialog: ${(store.dialogBgOpacity * 100).roundToInt()}%", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Slider(
                         value = store.dialogBgOpacity,

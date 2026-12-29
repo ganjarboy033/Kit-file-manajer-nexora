@@ -191,4 +191,8 @@ class ArchiveSettings(context: Context) {
     var defaultTestAfter: Boolean
         get() = sp.getBoolean("default_test_after", true)
         set(v) { sp.edit().putBoolean("default_test_after", v).apply() }
+
+    var defaultExtractSubfolder: Boolean
+        get() = sp.getBoolean("default_extract_subfolder", true)
+        set(v) { sp.edit().putBoolean("default_extract_subfolder", v).apply() }
 }

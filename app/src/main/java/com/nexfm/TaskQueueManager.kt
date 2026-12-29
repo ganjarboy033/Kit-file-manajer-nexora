@@ -48,12 +48,71 @@ object TaskQueueManager {
     val tasks = mutableStateListOf<BackgroundTask>()
     var isSheetOpen by mutableStateOf(false)
     var isHiddenRunningOverlayVisible by mutableStateOf(false)
+    private val cancelCallbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
 
     val activeRunningTask: BackgroundTask?
         get() = tasks.firstOrNull { it.status == TaskStatus.RUNNING || it.status == TaskStatus.PENDING }
 
     val activeCount: Int
         get() = tasks.count { !it.isFinished }
+
+    val overallProgress: Float
+        get() {
+            val active = tasks.filter { !it.isFinished }
+            if (active.isEmpty()) return 0f
+            return (active.sumOf { it.progress.toDouble() } / active.size).toFloat().coerceIn(0f, 1f)
+        }
+
+    fun registerExternal(
+        kind: TaskKind,
+        title: String,
+        canPause: Boolean = false,
+        onCancel: (() -> Unit)? = null,
+    ): BackgroundTask {
+        val task = BackgroundTask(
+            kind = kind,
+            title = title,
+            status = TaskStatus.RUNNING,
+            canPause = canPause,
+        )
+        tasks.add(0, task)
+        if (onCancel != null) cancelCallbacks[task.id] = onCancel
+        return task
+    }
+
+    fun updateExternal(taskId: String, done: Int, total: Int, current: String, prog: Float, speed: String = "") {
+        val idx = tasks.indexOfFirst { it.id == taskId }
+        if (idx >= 0) {
+            val t = tasks[idx]
+            tasks[idx] = t.copy(
+                doneItems = done,
+                totalItems = total,
+                currentItemName = current,
+                progress = prog.coerceIn(0f, 1f),
+                speedText = speed,
+            )
+        }
+    }
+
+    fun finishExternal(taskId: String, cancelled: Boolean = false, error: String? = null) {
+        cancelCallbacks.remove(taskId)
+        val idx = tasks.indexOfFirst { it.id == taskId }
+        if (idx >= 0) {
+            val t = tasks[idx]
+            tasks[idx] = t.copy(
+                status = when {
+                    cancelled -> TaskStatus.CANCELLED
+                    error != null -> TaskStatus.FAILED
+                    else -> TaskStatus.COMPLETED
+                },
+                progress = if (error == null && !cancelled) 1f else t.progress,
+                errorMessage = error,
+            )
+        }
+        if (tasks.none { !it.isFinished }) {
+            isHiddenRunningOverlayVisible = false
+        }
+    }
 
     fun enqueue(
         kind: TaskKind,
@@ -73,25 +132,41 @@ object TaskQueueManager {
         isHiddenRunningOverlayVisible = true
 
         CoroutineScope(Dispatchers.IO).launch {
-            var cancelled = false
             val checkCancel: () -> Boolean = {
-                task.status == TaskStatus.CANCELLED || cancelled
+                val cur = tasks.find { it.id == task.id }
+                cur == null || cur.status == TaskStatus.CANCELLED
             }
             try {
                 action({ done, name, prog ->
                     if (checkCancel()) throw IllegalStateException("Dibatalkan")
-                    task.doneItems = done
-                    task.currentItemName = name
-                    task.progress = prog.coerceIn(0f, 1f)
+                    // Hormati status jeda (pause) secara kooperatif
+                    while (tasks.find { it.id == task.id }?.status == TaskStatus.PAUSED) {
+                        Thread.sleep(150L)
+                        if (checkCancel()) throw IllegalStateException("Dibatalkan")
+                    }
+                    val idx = tasks.indexOfFirst { it.id == task.id }
+                    if (idx >= 0) {
+                        tasks[idx] = tasks[idx].copy(
+                            doneItems = done,
+                            currentItemName = name,
+                            progress = prog.coerceIn(0f, 1f),
+                        )
+                    }
                 }, checkCancel)
-                task.status = TaskStatus.COMPLETED
-                task.progress = 1f
+                val idx = tasks.indexOfFirst { it.id == task.id }
+                if (idx >= 0 && tasks[idx].status != TaskStatus.CANCELLED) {
+                    tasks[idx] = tasks[idx].copy(status = TaskStatus.COMPLETED, progress = 1f)
+                }
             } catch (e: Throwable) {
-                if (task.status != TaskStatus.CANCELLED) {
-                    task.status = TaskStatus.FAILED
-                    task.errorMessage = e.message ?: e.toString()
+                val idx = tasks.indexOfFirst { it.id == task.id }
+                if (idx >= 0 && tasks[idx].status != TaskStatus.CANCELLED) {
+                    tasks[idx] = tasks[idx].copy(
+                        status = TaskStatus.FAILED,
+                        errorMessage = e.message ?: e.toString(),
+                    )
                 }
             } finally {
+                cancelCallbacks.remove(task.id)
                 if (tasks.none { !it.isFinished }) {
                     isHiddenRunningOverlayVisible = false
                 }
@@ -101,21 +176,25 @@ object TaskQueueManager {
     }
 
     fun pauseTask(taskId: String) {
-        tasks.find { it.id == taskId }?.let {
-            if (it.status == TaskStatus.RUNNING) it.status = TaskStatus.PAUSED
+        val idx = tasks.indexOfFirst { it.id == taskId }
+        if (idx >= 0 && tasks[idx].status == TaskStatus.RUNNING && tasks[idx].canPause) {
+            tasks[idx] = tasks[idx].copy(status = TaskStatus.PAUSED)
         }
     }
 
     fun resumeTask(taskId: String) {
-        tasks.find { it.id == taskId }?.let {
-            if (it.status == TaskStatus.PAUSED) it.status = TaskStatus.RUNNING
+        val idx = tasks.indexOfFirst { it.id == taskId }
+        if (idx >= 0 && tasks[idx].status == TaskStatus.PAUSED) {
+            tasks[idx] = tasks[idx].copy(status = TaskStatus.RUNNING)
         }
     }
 
     fun cancelTask(taskId: String) {
-        tasks.find { it.id == taskId }?.let {
-            it.status = TaskStatus.CANCELLED
+        val idx = tasks.indexOfFirst { it.id == taskId }
+        if (idx >= 0) {
+            tasks[idx] = tasks[idx].copy(status = TaskStatus.CANCELLED)
         }
+        cancelCallbacks.remove(taskId)?.invoke()
         if (tasks.none { !it.isFinished }) {
             isHiddenRunningOverlayVisible = false
         }

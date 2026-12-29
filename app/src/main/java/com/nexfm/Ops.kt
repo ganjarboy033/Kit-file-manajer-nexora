@@ -288,6 +288,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private var hidden = prefs.getBoolean("hidden", false)
     private var sort = prefs.getInt("sort", 0)
     private var fullScreen = false
+    private var busyMinimized = false
+    private var activeTaskQueueId: String? = null
+    private var singlePaneIndex: Int? = null
+    private var compareMode = false
+    private var quickFilter = "ALL"
     private var globalFilter = ""
     private var pendingHighlight: HighlightTarget? = null
 
@@ -342,6 +347,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
             featureSettings = featureSettings,
             searchHistory = loadSearchHistory(),
             fullScreen = fullScreen,
+            busyMinimized = busyMinimized,
+            singlePaneIndex = singlePaneIndex,
+            compareMode = compareMode,
+            quickFilter = quickFilter,
             mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
             mrFindHistory = loadMrHistory(MR_HIST_FIND),
             mrReplaceHistory = loadMrHistory(MR_HIST_REPLACE),
@@ -506,6 +515,33 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun cancelBusy() {
         cancelFlag.set(true)
         sizeAnalyzeJob?.cancel()
+    }
+
+    fun minimizeBusy() {
+        busyMinimized = true
+        TaskQueueManager.isHiddenRunningOverlayVisible = true
+        _ui.update { it.copy(busyMinimized = true) }
+    }
+
+    fun restoreBusy() {
+        busyMinimized = false
+        _ui.update { it.copy(busyMinimized = false) }
+    }
+
+    fun toggleSinglePane(paneIdx: Int) {
+        singlePaneIndex = if (singlePaneIndex == paneIdx) null else paneIdx
+        _ui.update { it.copy(singlePaneIndex = singlePaneIndex) }
+    }
+
+    fun toggleCompareMode() {
+        compareMode = !compareMode
+        _ui.update { it.copy(compareMode = compareMode) }
+        toast(if (compareMode) "Compare & Sync aktif" else "Compare & Sync dimatikan")
+    }
+
+    fun setQuickFilter(filter: String) {
+        quickFilter = filter
+        _ui.update { it.copy(quickFilter = filter) }
     }
 
     fun selectPane(idx: Int) {
@@ -2085,6 +2121,30 @@ class Ops(app: Application) : AndroidViewModel(app) {
         toast("Tab hasil pencarian dibuka")
     }
 
+    /** Buka hasil Analisis Ukuran / Sampah / Saringan ke dalam tab penuh dengan fitur setara Hasil Pencarian. */
+    fun openFilesInResultsTab(title: String, itemsList: List<FileItem>, rootDir: File) {
+        val label = title.take(18).ifEmpty { "Hasil" }
+        val newPane = PaneData(
+            id = "res_${System.currentTimeMillis()}",
+            title = label,
+            kind = PaneKind.SEARCH,
+            dir = rootDir,
+            homeDir = rootDir,
+            closable = true,
+        ).apply {
+            isSearchTab = true
+            virtualSearchResults = itemsList
+            searchQueryText = title
+            searchRootDir = rootDir
+            items = itemsList
+        }
+        panes.add(newPane)
+        activeIdx = panes.lastIndex
+        dismissModal()
+        emit()
+        toast("Tab hasil \"$label\" dibuka (${itemsList.size} item)")
+    }
+
     fun runSearch(
         root: File,
         query: String,
@@ -3082,21 +3142,107 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun promptExtractTo(paneIdx: Int, file: File) {
-        val target = panes[oppositeIdx(paneIdx)].dir
+        val target = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: panes.getOrNull(paneIdx)?.dir ?: return
         clearSelection(paneIdx)
         _ui.update {
             it.copy(
-                modal = ActiveModal.InputPrompt(
-                    title = "Ekstrak ke folder",
-                    initial = File(target, "${file.name}_extract").path,
-                    hint = "Path tujuan",
-                    allowPath = true,
-                ) { path ->
-                    val out = unique(File(path))
-                    runJob("Mengekstrak") { extractZip(file, "", out) }
-                },
+                modal = ActiveModal.ExtractArchive(
+                    paneIdx = paneIdx,
+                    file = file,
+                    initialOutDir = target,
+                ),
             )
         }
+    }
+
+    fun startExtractArchive(
+        paneIdx: Int,
+        file: File,
+        parentDir: File,
+        folderName: String,
+        intoSubfolder: Boolean,
+        password: CharArray,
+    ) {
+        dismissModal()
+        clearSelection(paneIdx)
+        val outDir = if (intoSubfolder) {
+            unique(File(parentDir, folderName.ifBlank { file.nameWithoutExtension.ifEmpty { "ekstrak" } }))
+        } else {
+            parentDir
+        }
+        val pwToUse = if (password.isNotEmpty()) password.copyOf() else SessionPasswords.get(file)
+        if (password.isNotEmpty()) password.fill('\u0000')
+
+        val taskTitle = "Ekstrak: ${file.name}"
+        var doneCount = 0
+        TaskQueueManager.enqueue(
+            kind = TaskKind.EXTRACT,
+            title = taskTitle,
+            totalItems = 100,
+            targetFile = outDir,
+        ) { update, checkCancel ->
+            try {
+                if (!outDir.exists()) outDir.mkdirs()
+                update(5, "Membaca struktur arsip…", 0.05f)
+                if (checkCancel()) throw IOException("Dibatalkan")
+
+                val useV2 = archiveSettings.enabled && (ArchiveEngine.isSupportedArchive(file.name) || ArchiveEngine.isRawSplitPart(file.name))
+                if (useV2) {
+                    val entries = ArchiveEngine.listEntries(file, pwToUse)
+                    val filesTotal = entries.count { !it.isDir }.coerceAtLeast(1)
+                    if (pwToUse != null && pwToUse.isNotEmpty()) SessionPasswords.put(file, pwToUse)
+                    ArchiveEngine.walk(file, pwToUse) { entry, openStream ->
+                        if (checkCancel()) throw IOException("Dibatalkan")
+                        val dest = File(outDir, entry.path.trimStart('/'))
+                        if (!inside(dest, outDir)) throw SecurityException("Path arsip tidak aman: ${entry.path}")
+                        if (entry.isDir) {
+                            dest.mkdirs()
+                        } else {
+                            dest.parentFile?.mkdirs()
+                            openStream().use { ins ->
+                                java.io.FileOutputStream(dest).use { fos ->
+                                    ins.copyTo(fos, 64 * 1024)
+                                }
+                            }
+                            doneCount++
+                            val pct = ((doneCount * 100) / filesTotal).coerceIn(1, 99)
+                            update(pct, entry.path.substringAfterLast('/'), pct / 100f)
+                        }
+                    }
+                } else {
+                    extractZip(file, "", outDir)
+                }
+                update(100, "Selesai", 1f)
+                withContext(Dispatchers.Main) {
+                    toast("Selesai diekstrak ke ${outDir.name}")
+                    refresh()
+                }
+            } catch (e: Throwable) {
+                if (ArchiveEngine.isPasswordRequiredError(e)) {
+                    withContext(Dispatchers.Main) {
+                        _ui.update {
+                            it.copy(
+                                modal = ActiveModal.ArchivePasswordPrompt(
+                                    paneIdx = paneIdx,
+                                    archive = file,
+                                    errorHint = "Password diperlukan atau salah",
+                                ),
+                            )
+                        }
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        if (!checkCancel()) {
+                            toast("Gagal ekstrak: ${e.message ?: "error"}")
+                        }
+                    }
+                }
+                throw e
+            } finally {
+                pwToUse?.fill('\u0000')
+            }
+        }
+        toast("Ekstraksi dijalankan di latar belakang")
     }
 
     fun showOpenWithDialog(file: File) {
@@ -3857,12 +4003,44 @@ class Ops(app: Application) : AndroidViewModel(app) {
     // ---------- Job & Stream Helpers ----------
     private fun updateBusy(state: BusyState) {
         _ui.update { if (it.busy != null) it.copy(busy = state) else it }
+        val tid = activeTaskQueueId
+        if (tid != null) {
+            val prog = when {
+                state.progressOverride != null -> state.progressOverride.coerceIn(0f, 1f)
+                !state.countingPhase && state.totalBytes > 0L -> (state.doneBytes.toFloat() / state.totalBytes.toFloat()).coerceIn(0f, 1f)
+                !state.countingPhase && state.totalItems > 0 -> (state.doneItems.toFloat() / state.totalItems.toFloat()).coerceIn(0f, 1f)
+                else -> 0.05f
+            }
+            TaskQueueManager.updateExternal(
+                taskId = tid,
+                done = state.doneItems,
+                total = state.totalItems,
+                current = state.detailText.ifEmpty { state.currentItem },
+                prog = prog,
+            )
+        }
     }
 
     private fun runJob(label: String, block: suspend () -> Unit) {
         cancelFlag.set(false)
+        busyMinimized = false
+        val lower = label.lowercase(java.util.Locale.ROOT)
+        val kind = when {
+            lower.contains("salin") || lower.contains("copy") -> TaskKind.COPY
+            lower.contains("pindah") || lower.contains("move") -> TaskKind.MOVE
+            lower.contains("hapus") || lower.contains("sampah") -> TaskKind.DELETE
+            lower.contains("ekstrak") -> TaskKind.EXTRACT
+            else -> TaskKind.COMPRESS
+        }
+        val taskEntry = TaskQueueManager.registerExternal(
+            kind = kind,
+            title = label,
+            canPause = false,
+            onCancel = { cancelBusy() },
+        )
+        activeTaskQueueId = taskEntry.id
         AppLog.i("FileOp", "Mulai: $label")
-        _ui.update { it.copy(busy = BusyState(title = label)) }
+        _ui.update { it.copy(busy = BusyState(title = label), busyMinimized = false) }
         viewModelScope.launch(Dispatchers.IO) {
             var error: String? = null
             var wasCancelled = false
@@ -3878,8 +4056,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
                     AppLog.w("FileOp", "Dibatalkan: $label")
                 }
             }
+            TaskQueueManager.finishExternal(taskEntry.id, cancelled = wasCancelled, error = error)
+            if (activeTaskQueueId == taskEntry.id) activeTaskQueueId = null
             withContext(Dispatchers.Main) {
-                _ui.update { it.copy(busy = null) }
+                busyMinimized = false
+                _ui.update { it.copy(busy = null, busyMinimized = false) }
                 if (error != null) {
                     if (wasCancelled) {
                         toast(error)

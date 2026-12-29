@@ -170,6 +170,7 @@ import com.nexfm.ui.theme.LocalCompactUi
 import com.nexfm.ui.theme.NexoraTheme
 import com.nexfm.ui.theme.Nx
 import com.nexfm.ui.theme.NxCompact
+import com.nexfm.ui.theme.skinIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -258,16 +259,8 @@ class Main : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(ui.activePane, ui.densityConfig.autoHideBars) {
+                LaunchedEffect(ui.activePane, store.autoHideBars, ui.densityConfig.autoHideBars) {
                     barsHiddenByScroll = false
-                }
-
-                LaunchedEffect(ui.toast) {
-                    val msg = ui.toast
-                    if (!msg.isNullOrEmpty()) {
-                        Toast.makeText(this@Main, msg, Toast.LENGTH_LONG).show()
-                    }
-                    if (msg != null) ops.clearToast()
                 }
 
                 BackHandler {
@@ -294,9 +287,11 @@ class Main : ComponentActivity() {
                     val superCompactTopBar = ui.densityConfig.superCompactMode || ui.fullScreen || ui.featureSettings.compactTopBarTabs
                     val superCompactBottomBar = ui.densityConfig.superCompactMode || ui.fullScreen || ui.featureSettings.compactBottomBatchTools
                     val superCompactBars = superCompactTopBar
-                    val barsVisibleByScroll = !barsHiddenByScroll || inSelection || !ui.densityConfig.autoHideBars
-                    val showTopBar = barsVisibleByScroll
-                    val showBottomBar = barsVisibleByScroll
+                    val autoHideEnabled = store.autoHideBars
+                    val hideTopByScroll = barsHiddenByScroll && autoHideEnabled && !inSelection && (store.autoHideTarget == "both" || store.autoHideTarget == "top")
+                    val hideBottomByScroll = barsHiddenByScroll && autoHideEnabled && !inSelection && (store.autoHideTarget == "both" || store.autoHideTarget == "bottom")
+                    val showTopBar = !hideTopByScroll
+                    val showBottomBar = !hideBottomByScroll
                     val showFloatingExitChip = ui.fullScreen && !showTheme && (!showTopBar || !showFullScreenBtnInHeader)
 
                     val maxLeftPage = (ui.panes.size - 2).coerceAtLeast(0)
@@ -334,16 +329,28 @@ class Main : ComponentActivity() {
                                 enter = slideInVertically(initialOffsetY = { -it }) + expandVertically() + fadeIn(),
                                 exit = slideOutVertically(targetOffsetY = { -it }) + shrinkVertically() + fadeOut(),
                             ) {
-                                MainTopBar(
-                                    ui = ui,
-                                    ops = ops,
-                                    pagerState = pagerState,
-                                    compactLandscape = compactLandscape,
-                                    superCompactBar = superCompactBars,
-                                    showFullScreenButton = showFullScreenBtnInHeader,
-                                    onOpenDrawer = { showDrawer = true },
-                                    onOpenTheme = { showTheme = true },
-                                )
+                                Column {
+                                    MainTopBar(
+                                        ui = ui,
+                                        ops = ops,
+                                        store = store,
+                                        pagerState = pagerState,
+                                        compactLandscape = compactLandscape,
+                                        superCompactBar = superCompactBars,
+                                        showFullScreenButton = showFullScreenBtnInHeader,
+                                        onOpenDrawer = { showDrawer = true },
+                                        onOpenTheme = { showTheme = true },
+                                    )
+                                    if (store.showTopBarFilters || store.showQuickCompareSync) {
+                                        QuickFilterChipsBar(
+                                            selectedFilter = ui.quickFilter,
+                                            compareActive = ui.compareMode,
+                                            showCompareButton = store.showQuickCompareSync && ui.panes.size >= 2,
+                                            onSelectFilter = { ops.setQuickFilter(it) },
+                                            onToggleCompare = { ops.toggleCompareMode() },
+                                        )
+                                    }
+                                }
                             }
                             if (!ui.hasPermission && !ui.fullScreen) {
                                 PermissionBanner(
@@ -371,44 +378,81 @@ class Main : ComponentActivity() {
                                     ),
                             ) {
                                 val paneGap = if (compactLandscape) 2.dp else 6.dp
-                                val paneWidth = if (ui.panes.size <= 1) maxWidth else (maxWidth - paneGap) / 2
-                                HorizontalPager(
-                                    state = pagerState,
-                                    pageSize = PageSize.Fixed(paneWidth),
-                                    pageSpacing = paneGap,
-                                    userScrollEnabled = false,
-                                    beyondViewportPageCount = 2,
-                                    key = { idx -> ui.panes.getOrNull(idx)?.id ?: idx },
-                                    modifier = Modifier.fillMaxSize(),
-                                ) { idx ->
-                                    val pane = ui.panes.getOrNull(idx) ?: return@HorizontalPager
-                                    Row(Modifier.fillMaxSize()) {
-                                        PaneCard(
-                                            pane = pane,
-                                            active = pane.index == ui.activePane,
-                                            oppositeIdx = ops.oppositeIdx(pane.index),
-                                            highlight = ui.highlightTarget,
-                                            densityConfig = ui.densityConfig,
-                                            showDirInfo = ui.featureSettings.showDirInfo,
-                                            compactLandscape = compactLandscape,
-                                            superCompactBar = superCompactBars,
-                                            fullScreen = ui.fullScreen,
-                                            onScrollDirection = { hide ->
-                                                if (ui.densityConfig.autoHideBars && !inSelection) {
-                                                    barsHiddenByScroll = hide
-                                                }
-                                            },
-                                            ops = ops,
-                                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                                        )
-                                        if (compactLandscape && idx < ui.panes.lastIndex) {
-                                            Box(
-                                                Modifier
-                                                    .width(1.dp)
-                                                    .fillMaxHeight()
-                                                    .padding(vertical = 8.dp)
-                                                    .background(Nx.tokens.palette.text.copy(alpha = 0.14f)),
+                                val singleIdx = ui.singlePaneIndex?.takeIf { it in ui.panes.indices }
+                                if (singleIdx != null) {
+                                    val spane = ui.panes[singleIdx]
+                                    val oppItems = ui.panes.getOrNull(ops.oppositeIdx(spane.index))?.items.orEmpty()
+                                    PaneCard(
+                                        pane = spane,
+                                        active = spane.index == ui.activePane,
+                                        oppositeIdx = ops.oppositeIdx(spane.index),
+                                        highlight = ui.highlightTarget,
+                                        densityConfig = ui.densityConfig,
+                                        showDirInfo = ui.featureSettings.showDirInfo,
+                                        compactLandscape = compactLandscape,
+                                        superCompactBar = superCompactBars,
+                                        fullScreen = ui.fullScreen,
+                                        showSinglePaneBtn = store.showFullSinglePaneButton,
+                                        isSinglePane = true,
+                                        scrollSensitivityPx = store.autoHideSensitivityPx,
+                                        quickFilter = ui.quickFilter,
+                                        compareMode = ui.compareMode,
+                                        oppositeItems = oppItems,
+                                        onScrollDirection = { hide ->
+                                            if (autoHideEnabled && !inSelection) {
+                                                barsHiddenByScroll = hide
+                                            }
+                                        },
+                                        ops = ops,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    val paneWidth = if (ui.panes.size <= 1) maxWidth else (maxWidth - paneGap) / 2
+                                    HorizontalPager(
+                                        state = pagerState,
+                                        pageSize = PageSize.Fixed(paneWidth),
+                                        pageSpacing = paneGap,
+                                        userScrollEnabled = false,
+                                        beyondViewportPageCount = 2,
+                                        key = { idx -> ui.panes.getOrNull(idx)?.id ?: idx },
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) { idx ->
+                                        val pane = ui.panes.getOrNull(idx) ?: return@HorizontalPager
+                                        val oppItems = ui.panes.getOrNull(ops.oppositeIdx(pane.index))?.items.orEmpty()
+                                        Row(Modifier.fillMaxSize()) {
+                                            PaneCard(
+                                                pane = pane,
+                                                active = pane.index == ui.activePane,
+                                                oppositeIdx = ops.oppositeIdx(pane.index),
+                                                highlight = ui.highlightTarget,
+                                                densityConfig = ui.densityConfig,
+                                                showDirInfo = ui.featureSettings.showDirInfo,
+                                                compactLandscape = compactLandscape,
+                                                superCompactBar = superCompactBars,
+                                                fullScreen = ui.fullScreen,
+                                                showSinglePaneBtn = store.showFullSinglePaneButton,
+                                                isSinglePane = false,
+                                                scrollSensitivityPx = store.autoHideSensitivityPx,
+                                                quickFilter = ui.quickFilter,
+                                                compareMode = ui.compareMode,
+                                                oppositeItems = oppItems,
+                                                onScrollDirection = { hide ->
+                                                    if (autoHideEnabled && !inSelection) {
+                                                        barsHiddenByScroll = hide
+                                                    }
+                                                },
+                                                ops = ops,
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
                                             )
+                                            if (compactLandscape && idx < ui.panes.lastIndex) {
+                                                Box(
+                                                    Modifier
+                                                        .width(1.dp)
+                                                        .fillMaxHeight()
+                                                        .padding(vertical = 8.dp)
+                                                        .background(Nx.tokens.palette.text.copy(alpha = 0.14f)),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -527,9 +571,36 @@ class Main : ComponentActivity() {
 
                     ModalHost(ui = ui, ops = ops, store = store, onFinishApp = { finish() })
 
-                    ui.busy?.let { state ->
-                        BusyOverlay(state = state, onCancel = { ops.cancelBusy() })
+                    if (TaskQueueManager.isSheetOpen) {
+                        TaskQueueSheet(
+                            store = store,
+                            onDismiss = { TaskQueueManager.isSheetOpen = false },
+                        )
                     }
+
+                    ui.busy?.let { state ->
+                        if (!ui.busyMinimized) {
+                            BusyOverlay(
+                                state = state,
+                                allowMinimize = store.allowMinimizeTasks,
+                                onMinimize = { ops.minimizeBusy() },
+                                onCancel = { ops.cancelBusy() },
+                            )
+                        }
+                    }
+
+                    NexFmNotifHost(
+                        message = ui.toast,
+                        notifMode = store.notifMode,
+                        durationSec = store.notifDurationSec,
+                        onDismiss = { ops.clearToast() },
+                        modifier = Modifier
+                            .align(if (store.notifMode == "snackbar") Alignment.BottomCenter else Alignment.TopCenter)
+                            .padding(
+                                top = if (store.notifMode == "island") 56.dp else 0.dp,
+                                bottom = if (store.notifMode == "snackbar") 72.dp else 0.dp,
+                            ),
+                    )
                 }
                 }
             }
@@ -546,6 +617,7 @@ class Main : ComponentActivity() {
 private fun MainTopBar(
     ui: OpsUi,
     ops: Ops,
+    store: com.nexfm.ui.theme.NxThemeStore,
     pagerState: androidx.compose.foundation.pager.PagerState,
     compactLandscape: Boolean,
     superCompactBar: Boolean,
@@ -721,6 +793,17 @@ private fun MainTopBar(
                     )
                 }
             }
+            if (store.showTopBarTaskLoader) {
+                TopBarTaskBadge(
+                    onClick = {
+                        if (ui.busy != null && ui.busyMinimized) {
+                            ops.restoreBusy()
+                        } else {
+                            TaskQueueManager.isSheetOpen = true
+                        }
+                    },
+                )
+            }
             IconButton(onClick = { ops.promptSearch() }, modifier = Modifier.testTag("search_button")) {
                 Icon(Icons.Rounded.Search, contentDescription = "Cari", tint = t.palette.text, modifier = Modifier.size(iconSize))
             }
@@ -784,6 +867,12 @@ private fun PaneCard(
     compactLandscape: Boolean,
     superCompactBar: Boolean,
     fullScreen: Boolean,
+    showSinglePaneBtn: Boolean,
+    isSinglePane: Boolean,
+    scrollSensitivityPx: Int,
+    quickFilter: String,
+    compareMode: Boolean,
+    oppositeItems: List<FileItem>,
     onScrollDirection: (Boolean) -> Unit,
     ops: Ops,
     modifier: Modifier = Modifier,
@@ -806,6 +895,7 @@ private fun PaneCard(
     val latestPane by rememberUpdatedState(pane)
     val latestActive by rememberUpdatedState(active)
     val latestOnScrollDir by rememberUpdatedState(onScrollDirection)
+    val latestSens by rememberUpdatedState(scrollSensitivityPx.coerceIn(14, 120).toFloat())
     val scrollAccum = remember { floatArrayOf(0f) }
     val scrollBarConnection = remember {
         object : NestedScrollConnection {
@@ -816,10 +906,12 @@ private fun PaneCard(
                         scrollAccum[0] = 0f
                     }
                     scrollAccum[0] += dy
-                    if (scrollAccum[0] < -36f) {
+                    val hideThresh = -latestSens
+                    val showThresh = (latestSens * 0.65f).coerceAtLeast(12f)
+                    if (scrollAccum[0] < hideThresh) {
                         scrollAccum[0] = 0f
                         latestOnScrollDir(true)
-                    } else if (scrollAccum[0] > 24f) {
+                    } else if (scrollAccum[0] > showThresh) {
                         scrollAccum[0] = 0f
                         latestOnScrollDir(false)
                     }
@@ -1033,6 +1125,19 @@ private fun PaneCard(
                             )
                         }
                     }
+                    if (showSinglePaneBtn) {
+                        IconButton(
+                            onClick = { ops.toggleSinglePane(pane.index) },
+                            modifier = Modifier.testTag("single_pane_toggle_${pane.index}"),
+                        ) {
+                            Icon(
+                                imageVector = if (isSinglePane) Icons.AutoMirrored.Rounded.CompareArrows else Icons.Rounded.Fullscreen,
+                                contentDescription = if (isSinglePane) "Kembali Dual-Pane" else "Full Single-Panel",
+                                tint = if (isSinglePane) t.accent else t.palette.muted,
+                                modifier = Modifier.size(if (compactLandscape) 14.dp else 16.dp),
+                            )
+                        }
+                    }
                     if ((pane.isSearchTab || (pane.kind == PaneKind.TRASH && !pane.canBack)) && pane.closable) {
                         IconButton(onClick = { ops.closeTab(pane.index) }) {
                             Icon(
@@ -1190,33 +1295,41 @@ private fun PaneCard(
                             }
                         },
                 ) {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(
-                            top = if (fullScreen || compactLandscape) 2.dp else 4.dp,
-                            bottom = if (fullScreen) 20.dp else if (compactLandscape) 12.dp else 16.dp,
-                        ),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(scrollBarConnection),
-                    ) {
-                        itemsIndexed(pane.items, key = { _, it -> it.key }) { idx, item ->
-                            FileRow(
-                                item = item,
-                                selected = item.key in pane.sel,
-                                rgbHighlighted = item.key == activeRgbKey,
-                                densityConfig = densityConfig,
-                                compactLandscape = compactLandscape,
-                                isDragged = idx == activeDragIdx,
-                                dragOffsetProvider = { if (idx == activeDragIdx) activeDragOffset.value else 0f },
-                                onTap = { ops.onItemTap(pane.index, item) },
-                                onLongPress = { ops.onItemLongPress(pane.index, item) },
-                            )
-                            if (densityConfig.compactMode || densityConfig.superCompactMode) {
-                                HorizontalDivider(thickness = 0.5.dp, color = t.palette.text.copy(alpha = 0.08f))
-                            }
+                val displayedItems = remember(pane.items, quickFilter) {
+                    if (quickFilter == "ALL") pane.items else pane.items.filter { matchesQuickFilter(it, quickFilter) }
+                }
+                val oppositeMap = remember(oppositeItems, compareMode) {
+                    if (!compareMode) emptyMap() else oppositeItems.associateBy { it.name }
+                }
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        top = if (fullScreen || compactLandscape) 2.dp else 4.dp,
+                        bottom = if (fullScreen) 20.dp else if (compactLandscape) 12.dp else 16.dp,
+                    ),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrollBarConnection),
+                ) {
+                    itemsIndexed(displayedItems, key = { _, it -> it.key }) { idx, item ->
+                        val diffTag = if (compareMode) compareDiffTag(item, oppositeMap) else null
+                        FileRow(
+                            item = item,
+                            selected = item.key in pane.sel,
+                            rgbHighlighted = item.key == activeRgbKey,
+                            diffTag = diffTag,
+                            densityConfig = densityConfig,
+                            compactLandscape = compactLandscape,
+                            isDragged = idx == activeDragIdx,
+                            dragOffsetProvider = { if (idx == activeDragIdx) activeDragOffset.value else 0f },
+                            onTap = { ops.onItemTap(pane.index, item) },
+                            onLongPress = { ops.onItemLongPress(pane.index, item) },
+                        )
+                        if (densityConfig.compactMode || densityConfig.superCompactMode) {
+                            HorizontalDivider(thickness = 0.5.dp, color = t.palette.text.copy(alpha = 0.08f))
                         }
                     }
+                }
                 }
             }
         }
@@ -1228,6 +1341,7 @@ private fun FileRow(
     item: FileItem,
     selected: Boolean,
     rgbHighlighted: Boolean,
+    diffTag: String? = null,
     densityConfig: UiDensityConfig,
     compactLandscape: Boolean,
     isDragged: Boolean,
@@ -1396,19 +1510,40 @@ private fun FileRow(
             if (thumb != null) {
                 Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                Icon(iconFor(item), contentDescription = null, tint = if (item.dir) t.accent else t.palette.text, modifier = Modifier.size(iconInnerDp))
+                skinIcon(
+                    name = skinKeyForFile(item),
+                    fallback = iconFor(item),
+                    contentDescription = null,
+                    tint = if (item.dir) t.accent else t.palette.text,
+                    modifier = Modifier.size(iconInnerDp),
+                )
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                item.name,
-                color = t.palette.text,
-                fontSize = titleSp,
-                lineHeight = if (superCompact) 13.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                fontWeight = if (item.dir) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    item.name,
+                    color = t.palette.text,
+                    modifier = Modifier.weight(1f, fill = false),
+                    fontSize = titleSp,
+                    lineHeight = if (superCompact) 13.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                    fontWeight = if (item.dir) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (diffTag != null) {
+                    val badgeBg = if (diffTag == "UNIK") t.accent.copy(alpha = 0.20f) else t.error.copy(alpha = 0.18f)
+                    val badgeFg = if (diffTag == "UNIK") t.accent else t.error
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(badgeBg)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    ) {
+                        Text(diffTag, color = badgeFg, fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
             if (showSecondary) {
                 Text(info, color = t.palette.muted, fontSize = metaSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else if (superCompact && !item.trashOrigin.isNullOrEmpty()) {

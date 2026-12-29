@@ -541,3 +541,132 @@ fun ArchivePreviewDialog(
         }
     }
 }
+
+/** Dialog Ekstrak Arsip dengan pemilih folder tujuan, nama folder yang dapat diedit, opsi subfolder, dan password opsional. */
+@Composable
+fun ExtractArchiveDialog(
+    s: ArcStyle,
+    archiveFile: File,
+    initialOutDir: File,
+    defaultIntoSubfolder: Boolean = true,
+    onDismiss: () -> Unit,
+    onStart: (parentDir: File, folderName: String, intoSubfolder: Boolean, password: CharArray) -> Unit,
+) {
+    val defaultName = remember(archiveFile) {
+        val lower = archiveFile.name.lowercase()
+        when {
+            lower.endsWith(".tar.gz") -> archiveFile.name.dropLast(7)
+            lower.endsWith(".tar.bz2") -> archiveFile.name.dropLast(8)
+            lower.endsWith(".tar.xz") -> archiveFile.name.dropLast(7)
+            lower.endsWith(".tgz") -> archiveFile.name.dropLast(4)
+            lower.endsWith(".tbz2") -> archiveFile.name.dropLast(5)
+            lower.endsWith(".txz") -> archiveFile.name.dropLast(4)
+            lower.endsWith(".001") -> archiveFile.name.dropLast(4).substringBeforeLast('.').ifEmpty { "ekstrak" }
+            else -> archiveFile.nameWithoutExtension.ifEmpty { "${archiveFile.name}_extract" }
+        }
+    }
+    var outDir by remember { mutableStateOf(initialOutDir) }
+    var folderName by remember { mutableStateOf(defaultName) }
+    var intoSubfolder by remember { mutableStateOf(defaultIntoSubfolder) }
+    var pass by remember { mutableStateOf("") }
+    var showPass by remember { mutableStateOf(false) }
+    var showDirPicker by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    if (showDirPicker) {
+        ArchiveFolderPickerDialog(
+            s = s,
+            initialDir = outDir,
+            onDismiss = { showDirPicker = false },
+            onSelect = { chosen ->
+                outDir = chosen
+                showDirPicker = false
+            },
+        )
+    }
+
+    ArcDialog(
+        s = s,
+        title = "Ekstrak: ${archiveFile.name}",
+        onClose = onDismiss,
+        buttons = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("arc_extract_cancel"),
+            ) { Text("BATAL", color = s.muted) }
+            TextButton(
+                onClick = {
+                    val clean = folderName.trim()
+                    if (intoSubfolder && (clean.isEmpty() || clean.contains('/') || clean.contains('\\') || clean == "." || clean == "..")) {
+                        errorMsg = "Nama folder tujuan tidak valid"
+                    } else if (!outDir.exists() && !outDir.mkdirs()) {
+                        errorMsg = "Folder tujuan tidak dapat dibuat"
+                    } else {
+                        onStart(outDir, clean, intoSubfolder, pass.toCharArray())
+                    }
+                },
+                modifier = Modifier.testTag("arc_extract_ok"),
+            ) { Text("EKSTRAK", color = s.accent, fontWeight = FontWeight.Bold) }
+        },
+    ) {
+        Text(
+            text = "Folder tujuan: ${outDir.path}",
+            color = s.muted,
+            fontSize = 11.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = if (intoSubfolder) folderName else outDir.name.ifEmpty { outDir.path },
+                onValueChange = {
+                    if (intoSubfolder) {
+                        folderName = it
+                        errorMsg = null
+                    }
+                },
+                enabled = intoSubfolder,
+                label = { Text(if (intoSubfolder) "Nama folder hasil ekstrak" else "Langsung di folder tujuan") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("arc_extract_name_input"),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                onClick = { showDirPicker = true },
+                modifier = Modifier.testTag("arc_extract_pick_dir_btn"),
+            ) { Text("...", color = s.accent, fontWeight = FontWeight.Bold) }
+        }
+        CheckRow(s, "Ekstrak ke subfolder baru", intoSubfolder) {
+            intoSubfolder = it
+            errorMsg = null
+        }
+        OutlinedTextField(
+            value = pass,
+            onValueChange = { pass = it },
+            label = { Text("Password (opsional, jika terenkripsi)") },
+            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                TextButton(onClick = { showPass = !showPass }) {
+                    Text(if (showPass) "Tutup" else "Lihat", color = s.accent, fontSize = 12.sp)
+                }
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("arc_extract_password_input"),
+        )
+        val previewTarget = if (intoSubfolder && folderName.trim().isNotEmpty()) {
+            File(outDir, folderName.trim()).path
+        } else {
+            outDir.path
+        }
+        Text(
+            text = "Hasil: $previewTarget",
+            color = s.accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        errorMsg?.let { Text(it, color = s.error, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+    }
+}
+

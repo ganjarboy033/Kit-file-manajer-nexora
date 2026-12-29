@@ -71,4 +71,10 @@ interface ThemeSettings {
     val notifDurationSec: Int get() = 3
     val wallpaperOpacity: Float get() = 0.28f
     val customSkinIconsEnabled: Boolean get() = true
+    val autoHideTarget: String get() = "both" // both, top, bottom
+    val autoHideSensitivityPx: Int get() = 36
+    val allowMinimizeTasks: Boolean get() = true
+    val openResultsInTab: Boolean get() = true
+    val fastEngineParallel: Boolean get() = true
+    val archivePreviewEnabled: Boolean get() = true
 }
