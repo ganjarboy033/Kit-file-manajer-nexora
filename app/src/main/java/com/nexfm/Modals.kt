@@ -3,6 +3,7 @@ package com.nexfm
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Environment
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.ChromeReaderMode
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -45,7 +47,9 @@ import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.East
@@ -57,22 +61,27 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.SavedSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.West
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -97,8 +106,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -110,6 +121,7 @@ import com.nexfm.ui.loaders.NxLoader
 import com.nexfm.ui.theme.Nx
 import com.nexfm.ui.theme.NxThemeStore
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -145,14 +157,13 @@ fun OpposingActionIcon(
 fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
     val t = Nx.tokens
     val ctx = LocalContext.current
-    val hasByteProgress = !state.countingPhase && state.totalBytes > 0L
-    val hasItemProgress = !state.countingPhase && state.totalItems > 0
     val progress = when {
-        hasByteProgress -> (state.doneBytes.toFloat() / state.totalBytes.toFloat()).coerceIn(0f, 1f)
-        hasItemProgress -> (state.doneItems.toFloat() / state.totalItems.toFloat()).coerceIn(0f, 1f)
-        else -> null
+        state.progressOverride != null -> state.progressOverride.coerceIn(0f, 1f)
+        !state.countingPhase && state.totalBytes > 0L -> (state.doneBytes.toFloat() / state.totalBytes.toFloat()).coerceIn(0f, 1f)
+        !state.countingPhase && state.totalItems > 0 -> (state.doneItems.toFloat() / state.totalItems.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
     }
-    val pct = progress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
+    val pct = (progress * 100f).roundToInt().coerceIn(0, 100)
 
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)),
@@ -164,32 +175,34 @@ fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    NxLoader(size = 36.dp)
+                    NxLoader(size = 34.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(state.title, color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (state.currentItem.isNotEmpty()) {
-                            Text(state.currentItem, color = t.palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            state.title,
+                            color = t.palette.text,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val sub = when {
+                            state.detailText.isNotEmpty() -> state.detailText
+                            state.currentItem.isNotEmpty() -> state.currentItem
+                            else -> ""
+                        }
+                        if (sub.isNotEmpty()) {
+                            Text(sub, color = t.palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (pct != null) {
-                        Text("$pct%", color = t.accent, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                    }
+                    Text("$pct%", color = t.accent, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                 }
 
-                if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                        color = t.accent,
-                        trackColor = t.palette.variant.copy(alpha = 0.55f),
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                        color = t.accent,
-                        trackColor = t.palette.variant.copy(alpha = 0.55f),
-                    )
-                }
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                    color = t.accent,
+                    trackColor = t.palette.variant.copy(alpha = 0.55f),
+                )
 
                 if (state.countingPhase) {
                     Text(
@@ -249,9 +262,13 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                         val items = modal.items
                         val first = items.first()
                         val one = items.size == 1
-                        val toRight = modal.paneIdx == 0
-                        val targetLabel = if (toRight) "Kanan" else "Kiri"
-                        val dirSubtitle = if (toRight) "Panel Kiri → Panel Kanan" else "Panel Kanan ← Panel Kiri"
+                        val dstIdx = ops.oppositeIdx(modal.paneIdx)
+                        val toRight = dstIdx > modal.paneIdx
+                        val targetLabel = ui.panes[dstIdx].title
+                        val dirSubtitle = when (pane.kind) {
+                            PaneKind.TRASH -> if (one && first.trashOrigin != null) "Asal: ${first.trashOrigin}" else "Tempat Sampah → $targetLabel"
+                            PaneKind.FOLDER -> if (toRight) "${pane.title} → $targetLabel" else "$targetLabel ← ${pane.title}"
+                        }
 
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
@@ -267,6 +284,8 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 color = t.accent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             if (pane.items.isNotEmpty()) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -309,7 +328,63 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             }
                         }
 
-                        if (pane.zip != null) {
+                        if (pane.kind == PaneKind.TRASH) {
+                            val files = items.mapNotNull { it.file }
+                            val trashActions: List<Pair<Triple<ImageVector, Boolean, String>, () -> Unit>> = buildList {
+                                if (items.any { it.trashSlot != null }) {
+                                    add(Triple(Icons.Rounded.RestoreFromTrash, false, "Pulihkan ke asal") to { ops.restoreTrashItems(modal.paneIdx, items) })
+                                }
+                                add(Triple(Icons.Rounded.DeleteForever, false, "Hapus permanen") to { ops.promptDeleteTrash(modal.paneIdx, items) })
+                                if (files.isNotEmpty()) {
+                                    add(Triple(Icons.Rounded.ContentCopy, true, "Salin ke $targetLabel") to { ops.copyOrMove(modal.paneIdx, files, false) })
+                                    if (items.any { it.trashSlot != null }) {
+                                        add(Triple(Icons.AutoMirrored.Rounded.DriveFileMove, true, "Pindah ke $targetLabel") to { ops.moveOutOfTrash(modal.paneIdx, items) })
+                                    }
+                                }
+                                if (one && !first.dir && first.file != null) {
+                                    add(Triple(Icons.AutoMirrored.Rounded.OpenInNew, false, "Buka / Pratinjau") to {
+                                        ops.dismissModal()
+                                        ops.clearSelection(modal.paneIdx)
+                                        ops.openFile(first.file)
+                                    })
+                                    add(Triple(Icons.Rounded.ChromeReaderMode, false, "Baca Semua") to {
+                                        ops.clearSelection(modal.paneIdx)
+                                        ops.openUniversalReader(first.file)
+                                    })
+                                }
+                                if (files.isNotEmpty()) {
+                                    add(Triple(Icons.Rounded.Info, false, "Properti & Detail") to { ops.computeTrashProperties(modal.paneIdx, items) })
+                                }
+                                add(Triple(Icons.Rounded.DeleteSweep, false, "Kosongkan Sampah") to {
+                                    ops.dismissModal()
+                                    ops.emptyTrash(modal.paneIdx)
+                                })
+                            }
+                            LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(trashActions.chunked(2)) { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { (meta, act) ->
+                                            val (ic, directional, lbl) = meta
+                                            GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(14.dp), onClick = act) {
+                                                Row(
+                                                    Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    if (directional) {
+                                                        OpposingActionIcon(ic, toRight = toRight, tint = t.accent, mirrorIcon = ic == Icons.AutoMirrored.Rounded.DriveFileMove, iconSize = 18.dp)
+                                                    } else {
+                                                        Icon(ic, contentDescription = null, tint = if (ic == Icons.Rounded.DeleteForever) Color(0xFFEF4444) else t.accent, modifier = Modifier.size(18.dp))
+                                                    }
+                                                    Text(lbl, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else if (pane.zip != null) {
                             val zipActions: List<Triple<ImageVector, String, () -> Unit>> = buildList {
                                 add(Triple(Icons.Rounded.Unarchive, "Ekstrak ke $targetLabel") { ops.extractFromZip(modal.paneIdx, items) })
                                 add(Triple(Icons.Rounded.ContentCopy, "Salin ke $targetLabel") { ops.extractFromZip(modal.paneIdx, items) })
@@ -349,7 +424,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             }
                         } else {
                             val files = items.mapNotNull { it.file }
-                            val oppHasZip = ui.panes[1 - modal.paneIdx].zip != null
+                            val oppHasZip = ui.panes[dstIdx].zip != null
                             val copyLbl = if (oppHasZip) "Tambah ke ZIP" else "Salin ke $targetLabel"
                             val moveLbl = if (oppHasZip) "Pindah ke ZIP" else "Pindah ke $targetLabel"
 
@@ -457,6 +532,10 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             ModalTitle("Buat Baru")
                             ModalRow(Icons.Rounded.CreateNewFolder, "Folder baru") { isFolder = true }
                             ModalRow(Icons.Rounded.NoteAdd, "File baru") { isFolder = false }
+                            ModalRow(Icons.Rounded.Tab, "Tab Baru") {
+                                ops.dismissModal()
+                                ops.addNewTab(PaneKind.FOLDER)
+                            }
                         } else {
                             ModalTitle(if (isFolder == true) "Folder Baru" else "File Baru")
                             OutlinedTextField(newName, { newName = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -495,25 +574,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     }
 
                     is ActiveModal.MultiRename -> {
-                        var prefix by remember { mutableStateOf("") }
-                        var suffix by remember { mutableStateOf("") }
-                        var find by remember { mutableStateOf("") }
-                        var replace by remember { mutableStateOf("") }
-                        var startNo by remember { mutableStateOf("") }
-                        ModalTitle("Multi-rename ${modal.files.size} item")
-                        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(prefix, { prefix = it }, label = { Text("Awalan") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(suffix, { suffix = it }, label = { Text("Akhiran") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(find, { find = it }, label = { Text("Cari kata") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(replace, { replace = it }, label = { Text("Ganti dengan") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(startNo, { startNo = it }, label = { Text("Nomor mulai (kosong = tanpa nomor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { ops.dismissModal() }) { Text("Batal", color = t.palette.muted) }
-                            TextButton(onClick = { ops.applyMultiRename(modal.files, prefix, suffix, find, replace, startNo) }) {
-                                Text("OK", color = t.accent, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        MultiRenameDialogContent(files = modal.files, ui = ui, ops = ops)
                     }
 
                     is ActiveModal.Properties -> {
@@ -636,6 +697,28 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                     }
                                 }
                             }
+                            if (activePane.kind == PaneKind.TRASH) {
+                                item {
+                                    ModalRow(Icons.Rounded.DeleteSweep, "Kosongkan Tempat Sampah") {
+                                        ops.dismissModal()
+                                        ops.emptyTrash(ui.activePane)
+                                    }
+                                }
+                            }
+                            item {
+                                ModalRow(Icons.Rounded.Tab, "Buka Tab Baru") {
+                                    ops.dismissModal()
+                                    ops.addNewTab(PaneKind.FOLDER)
+                                }
+                            }
+                            if (activePane.closable && ui.panes.size > 2) {
+                                item {
+                                    ModalRow(Icons.Rounded.Close, "Tutup Tab (${activePane.title})") {
+                                        ops.dismissModal()
+                                        ops.closeTab(ui.activePane)
+                                    }
+                                }
+                            }
                             item {
                                 ModalRow(
                                     Icons.Rounded.SelectAll,
@@ -669,7 +752,24 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             item { ModalRow(Icons.Rounded.CleaningServices, "Alat (Sampah, Terbaru, Analisis)") { ops.showToolsMenu() } }
                             item { ModalRow(Icons.Rounded.Bookmarks, "Bookmark & Penyimpanan") { ops.openPlaces() } }
                             item { ModalRow(Icons.Rounded.BookmarkAdd, "Bookmark folder ini") { ops.bookmarkHere() } }
-                            item { ModalRow(Icons.Rounded.Home, "Setel sebagai homepage") { ops.setHomeHere() } }
+                            val activeLabel = when {
+                                activePane.id == "left" -> "Panel KIRI"
+                                activePane.id == "right" -> "Panel KANAN"
+                                activePane.kind == PaneKind.TRASH -> "Tempat Sampah"
+                                else -> activePane.title
+                            }
+                            val defaultRoot = Environment.getExternalStorageDirectory().path
+                            val isTrashActive = activePane.kind == PaneKind.TRASH
+                            val hasCustomHome = !isTrashActive && activePane.homePath.isNotEmpty() && activePane.homePath != defaultRoot
+                            item { ModalRow(Icons.Rounded.Home, "Ke homepage ($activeLabel)") { ops.goHome(ui.activePane) } }
+                            if (isTrashActive) {
+                                item { ModalRow(Icons.Rounded.Lock, "Homepage ($activeLabel) terkunci") { ops.setHomeHere(ui.activePane) } }
+                            } else {
+                                item { ModalRow(Icons.Rounded.Home, "Setel sebagai homepage ($activeLabel)") { ops.setHomeHere(ui.activePane) } }
+                                if (hasCustomHome) {
+                                    item { ModalRow(Icons.Rounded.RestartAlt, "Reset homepage default ($activeLabel)") { ops.resetHomeToDefault(ui.activePane) } }
+                                }
+                            }
                             item {
                                 ModalRow(
                                     if (ui.hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
@@ -756,38 +856,10 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
 
                     ActiveModal.ToolsMenu -> {
                         ModalTitle("Alat File")
-                        ModalRow(Icons.Rounded.DeleteOutline, "Tempat sampah") { ops.openTrash() }
+                        ModalRow(Icons.Rounded.DeleteOutline, "Tempat sampah (Tab)") { ops.openTrash() }
                         ModalRow(Icons.Rounded.History, "File terbaru") { ops.openRecent() }
                         ModalRow(Icons.Rounded.PieChart, "Ukuran isi folder ini") { ops.analyzeSizes() }
                         ModalRow(Icons.Rounded.CleaningServices, "Cari duplikat & sampah") { ops.scanJunk() }
-                    }
-
-                    is ActiveModal.TrashDialog -> {
-                        var selected by remember { mutableStateOf<TrashEntry?>(null) }
-                        ModalTitle(if (selected == null) "Tempat Sampah (${modal.entries.size})" else selected!!.data.name)
-                        if (selected == null) {
-                            LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(modal.entries) { e ->
-                                    ModalRow(Icons.Rounded.RestoreFromTrash, e.origin) { selected = e }
-                                }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton(onClick = {
-                                    val slots = modal.entries.map { it.slot }
-                                    ops.dismissModal()
-                                    ops.erasePermanent(slots)
-                                }) { Text("Kosongkan", color = Color(0xFFEF4444)) }
-                                TextButton(onClick = { ops.dismissModal() }) { Text("Tutup", color = t.palette.muted) }
-                            }
-                        } else {
-                            val item = selected!!
-                            Text(item.origin, color = t.palette.muted, fontSize = 12.sp)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { selected = null }) { Text("Kembali", color = t.palette.muted) }
-                                TextButton(onClick = { ops.erasePermanent(listOf(item.slot)) }) { Text("Hapus Permanen", color = Color(0xFFEF4444)) }
-                                TextButton(onClick = { ops.restoreTrash(item) }) { Text("Pulihkan", color = t.accent, fontWeight = FontWeight.Bold) }
-                            }
-                        }
                     }
 
                     is ActiveModal.RecentDialog -> {
@@ -881,6 +953,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 it.name.lowercase().contains(f) || (it.file?.path?.lowercase()?.contains(f) == true)
                             }
                         }
+                        val pct = (modal.progress.coerceIn(0f, 1f) * 100f).roundToInt()
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -888,7 +961,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "${modal.hits.size} hasil · ${if (modal.scanning) "memindai…" else "selesai"}",
+                                    "${modal.hits.size} hasil · ${if (modal.scanning) "memindai $pct%" else "selesai 100%"}",
                                     color = t.palette.text,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 15.sp,
@@ -912,6 +985,12 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 )
                             }
                         }
+                        LinearProgressIndicator(
+                            progress = { modal.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                            color = t.accent,
+                            trackColor = t.palette.variant.copy(alpha = 0.45f),
+                        )
                         OutlinedTextField(
                             value = localFilter,
                             onValueChange = { localFilter = it },
@@ -977,30 +1056,20 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
 
                     is ActiveModal.FolderSizes -> {
                         val total = modal.totalBytes.coerceAtLeast(1L)
-                        ModalTitle("Analisis: ${modal.dir.name.ifEmpty { "/" }}")
+                        val idLocale = remember { Locale("id", "ID") }
+                        ModalTitle("Ukuran: ${modal.dir.name.ifEmpty { "/" }}")
                         Text(
-                            buildString {
-                                append("Total: ${Formatter.formatShortFileSize(ctx, modal.totalBytes)}")
-                                if (modal.calculating) append(" · Menghitung (${modal.doneEntries}/${modal.totalEntries})…")
-                                else append(" · ${modal.entries.size} item")
-                            },
+                            "Total: ${Formatter.formatShortFileSize(ctx, modal.totalBytes)} · ${modal.entries.size} item",
                             color = t.accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
                         )
-                        if (modal.calculating) {
-                            val frac = if (modal.totalEntries > 0) (modal.doneEntries.toFloat() / modal.totalEntries).coerceIn(0f, 1f) else 0f
-                            LinearProgressIndicator(
-                                progress = { frac },
-                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                                color = t.accent,
-                                trackColor = t.palette.variant.copy(0.45f),
-                            )
-                        }
-                        LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(modal.entries, key = { it.file.path }) { e ->
                                 val ratio = (e.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                val pct = (ratio * 100f).roundToInt()
+                                val pctText = "%.1f".format(idLocale, ratio * 100f)
+                                val sizeText = Formatter.formatShortFileSize(ctx, e.bytes)
+                                val typeLabel = if (e.file.isDirectory) "Folder" else "File"
                                 GlassSurface(
                                     Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
@@ -1011,15 +1080,9 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                         }
                                     },
                                 ) {
-                                    Box(Modifier.fillMaxWidth()) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth(ratio.coerceAtLeast(0.02f))
-                                                .matchParentSize()
-                                                .background(t.accent.copy(alpha = 0.14f)),
-                                        )
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Row(
-                                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                                            Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
@@ -1031,11 +1094,21 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                             )
                                             Column(Modifier.weight(1f)) {
                                                 Text(e.file.name, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                val sub = if (e.file.isDirectory) "${e.files} file · ${e.folders} folder · $pct%" else "$pct%"
-                                                Text(sub, color = t.palette.muted, fontSize = 10.sp)
+                                                Text(
+                                                    "$sizeText ($pctText%) • $typeLabel",
+                                                    color = t.palette.muted,
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
-                                            Text(Formatter.formatShortFileSize(ctx, e.bytes), color = t.palette.text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
+                                        LinearProgressIndicator(
+                                            progress = { ratio.coerceAtLeast(0.01f) },
+                                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                            color = t.accent,
+                                            trackColor = t.palette.variant.copy(alpha = 0.35f),
+                                        )
                                     }
                                 }
                             }
@@ -1075,8 +1148,45 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     }
 
                     is ActiveModal.PlacesDialog -> {
+                        val activePane = ui.panes[ui.activePane]
+                        val activeLabel = when {
+                            activePane.id == "left" -> "Panel KIRI"
+                            activePane.id == "right" -> "Panel KANAN"
+                            activePane.kind == PaneKind.TRASH -> "Tempat Sampah"
+                            else -> activePane.title
+                        }
+                        val defaultRoot = Environment.getExternalStorageDirectory().path
+                        val isTrashActive = activePane.kind == PaneKind.TRASH
+                        val hasCustomHome = !isTrashActive && activePane.homePath.isNotEmpty() && activePane.homePath != defaultRoot
                         ModalTitle("Penyimpanan & Bookmark")
                         LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                GlassSurface(
+                                    Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    strong = true,
+                                    onClick = { ops.goHome(ui.activePane) },
+                                ) {
+                                    Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(if (isTrashActive) Icons.Rounded.Lock else Icons.Rounded.Home, contentDescription = null, tint = t.accent, modifier = Modifier.size(18.dp))
+                                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                                            Text("Homepage $activeLabel", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text(
+                                                if (isTrashActive) "Terkunci di daftar utama Tempat Sampah" else activePane.homePath,
+                                                color = t.palette.muted,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (hasCustomHome) {
+                                            IconButton(onClick = { ops.resetHomeToDefault(ui.activePane) }) {
+                                                Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset homepage ke default", tint = t.accent, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             items(modal.volumes) { v ->
                                 ModalRow(Icons.Rounded.Storage, if (v == "/") "Akar Sistem (/)" else v) { ops.jumpTo(File(v)) }
                             }
@@ -1146,3 +1256,273 @@ private fun ModalRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun MultiRenameDialogContent(
+    files: List<File>,
+    ui: OpsUi,
+    ops: Ops,
+) {
+    val t = Nx.tokens
+    var patternVal by remember { mutableStateOf(TextFieldValue("{P}{S}", TextRange(6))) }
+    var findText by remember { mutableStateOf("") }
+    var replaceText by remember { mutableStateOf("") }
+    var useRegex by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
+    var showTagMenu by remember { mutableStateOf(false) }
+    var previews by remember { mutableStateOf<List<MultiRenamePreviewItem>>(emptyList()) }
+    var previewErr by remember { mutableStateOf<String?>(null) }
+
+    if (!showPreview) {
+        ModalTitle("Multi-rename (${files.size} item)")
+        Column(
+            Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MrPatternHistoryField(
+                label = "Pola Nama",
+                value = patternVal,
+                onValueChange = { patternVal = it },
+                history = ui.mrPatternHistory,
+                onDeleteHistory = { ops.removeMrHistory(Ops.MR_HIST_PATTERN, it) },
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MrStringHistoryField(
+                    label = "Teks untuk ditemukan",
+                    value = findText,
+                    onValueChange = { findText = it },
+                    history = ui.mrFindHistory,
+                    onDeleteHistory = { ops.removeMrHistory(Ops.MR_HIST_FIND, it) },
+                    modifier = Modifier.weight(1f),
+                )
+                MrStringHistoryField(
+                    label = "Ubah dengan",
+                    value = replaceText,
+                    onValueChange = { replaceText = it },
+                    history = ui.mrReplaceHistory,
+                    onDeleteHistory = { ops.removeMrHistory(Ops.MR_HIST_REPLACE, it) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Temukan dan ganti menggunakan regex",
+                    color = t.palette.text,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = useRegex, onCheckedChange = { useRegex = it })
+            }
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                Text(
+                    "{P}: Nama tanpa ekstensi • {S}: Ekstensi (.ext) • {1}: Nomor urut (1, 2..) • {z8}: Nol di depan (08, 09..)",
+                    color = t.palette.muted,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    modifier = Modifier.padding(10.dp),
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box {
+                GlassSurface(
+                    Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    onClick = { showTagMenu = true },
+                ) {
+                    Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        Text("{ }", color = t.accent, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    }
+                }
+                DropdownMenu(expanded = showTagMenu, onDismissRequest = { showTagMenu = false }) {
+                    val tags = listOf(
+                        "{P}" to "{P} — Nama file/folder",
+                        "{S}" to "{S} — Ekstensi (.ext)",
+                        "{1}" to "{1} — Nomor urut (1, 2, 3..)",
+                        "{z1}" to "{z1} — Nomor nol di depan (01, 02..)",
+                    )
+                    tags.forEach { (tok, lbl) ->
+                        DropdownMenuItem(
+                            text = { Text(lbl, fontSize = 12.sp) },
+                            onClick = {
+                                showTagMenu = false
+                                val cur = patternVal.text
+                                val start = patternVal.selection.min.coerceIn(0, cur.length)
+                                val end = patternVal.selection.max.coerceIn(0, cur.length)
+                                val updated = cur.substring(0, start) + tok + cur.substring(end)
+                                val caret = start + tok.length
+                                patternVal = TextFieldValue(updated, TextRange(caret))
+                            },
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { ops.dismissModal() }) {
+                    Text("BATAL", color = t.palette.muted, fontWeight = FontWeight.Bold)
+                }
+                TextButton(
+                    onClick = {
+                        val (res, err) = Ops.buildMultiRenamePreview(files, patternVal.text, findText, replaceText, useRegex)
+                        if (err != null) {
+                            ops.toast(err)
+                        } else {
+                            previews = res
+                            previewErr = if (res.any { it.error != null }) "Beberapa item bentrok atau tidak valid" else null
+                            showPreview = true
+                        }
+                    },
+                ) {
+                    Text("PRATINJAU", color = t.accent, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    } else {
+        ModalTitle("Pratinjau Multi-rename (${previews.size} item)")
+        if (previewErr != null) {
+            Text(previewErr!!, color = Color(0xFFEF4444), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(previews) { _, item ->
+                val changed = item.oldName != item.newName
+                GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(item.oldName, color = t.palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "→ ${item.newName}",
+                            color = when {
+                                item.error != null -> Color(0xFFEF4444)
+                                changed -> t.accent
+                                else -> t.palette.text
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (item.error != null) {
+                            Text(item.error, color = Color(0xFFEF4444), fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { showPreview = false }) { Text("KEMBALI", color = t.palette.muted) }
+            TextButton(
+                enabled = previewErr == null,
+                onClick = {
+                    ops.applyMultiRenamePattern(files, patternVal.text, findText, replaceText, useRegex)
+                },
+            ) {
+                Text("OK / Terapkan", color = if (previewErr == null) t.accent else t.palette.muted, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MrPatternHistoryField(
+    label: String,
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    history: List<String>,
+    onDeleteHistory: (String) -> Unit,
+) {
+    val t = Nx.tokens
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label, fontSize = 11.sp) },
+            singleLine = true,
+            trailingIcon = {
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Riwayat $label", tint = t.accent)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (history.isEmpty()) {
+                DropdownMenuItem(text = { Text("Belum ada riwayat", color = t.palette.muted, fontSize = 12.sp) }, onClick = { expanded = false })
+            } else {
+                history.forEach { entry ->
+                    DropdownMenuItem(
+                        text = {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { onDeleteHistory(entry) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Hapus riwayat", tint = t.palette.muted, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onValueChange(TextFieldValue(entry, TextRange(entry.length)))
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MrStringHistoryField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    history: List<String>,
+    onDeleteHistory: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val t = Nx.tokens
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            singleLine = true,
+            trailingIcon = {
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Riwayat $label", tint = t.accent)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (history.isEmpty()) {
+                DropdownMenuItem(text = { Text("Belum ada riwayat", color = t.palette.muted, fontSize = 12.sp) }, onClick = { expanded = false })
+            } else {
+                history.forEach { entry ->
+                    DropdownMenuItem(
+                        text = {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { onDeleteHistory(entry) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Hapus riwayat", tint = t.palette.muted, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onValueChange(entry)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+

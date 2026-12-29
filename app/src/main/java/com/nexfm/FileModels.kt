@@ -11,10 +11,18 @@ data class FileItem(
     val time: Long = 0L,
     val compressedSize: Long = -1L,
     val childCount: Int = -1,
+    val trashSlot: File? = null,
+    val trashOrigin: String? = null,
 ) {
     val key: String
-        get() = if (entry.isNotEmpty() && file != null) "${file.path}::$entry" else file?.path ?: entry
+        get() = when {
+            trashSlot != null -> trashSlot.path
+            entry.isNotEmpty() && file != null -> "${file.path}::$entry"
+            else -> file?.path ?: entry
+        }
 }
+
+enum class PaneKind { FOLDER, TRASH }
 
 data class ZipNode(
     val name: String,
@@ -32,7 +40,11 @@ data class Loc(
 )
 
 data class PaneUi(
+    val id: String,
     val index: Int,
+    val title: String,
+    val kind: PaneKind = PaneKind.FOLDER,
+    val closable: Boolean = false,
     val dir: File,
     val zip: File?,
     val prefix: String,
@@ -48,6 +60,7 @@ data class PaneUi(
     val canBack: Boolean,
     val canFwd: Boolean,
     val loading: Boolean = false,
+    val homePath: String = "",
 )
 
 enum class SearchScope(val label: String) {
@@ -91,6 +104,15 @@ data class BusyState(
     val countingPhase: Boolean = false,
     val scannedFolders: Int = 0,
     val scannedFiles: Int = 0,
+    val progressOverride: Float? = null,
+    val detailText: String = "",
+)
+
+data class MultiRenamePreviewItem(
+    val file: File,
+    val oldName: String,
+    val newName: String,
+    val error: String? = null,
 )
 
 data class TrashEntry(val slot: File, val data: File, val origin: String)
@@ -127,7 +149,6 @@ sealed interface ActiveModal {
     data object MainMenu : ActiveModal
     data object ToolsMenu : ActiveModal
     data object FontSettings : ActiveModal
-    data class TrashDialog(val entries: List<TrashEntry>) : ActiveModal
     data class RecentDialog(val paths: List<String>) : ActiveModal
     data class SearchPrompt(
         val dir: File,
@@ -142,6 +163,7 @@ sealed interface ActiveModal {
         val hits: List<FileItem>,
         val scanning: Boolean,
         val scannedDirs: Int = 0,
+        val progress: Float = if (scanning) 0f else 1f,
         val isFullscreen: Boolean = false,
     ) : ActiveModal
     data class FolderSizes(
@@ -179,4 +201,7 @@ data class OpsUi(
     val lastSearch: ActiveModal.SearchResults? = null,
     val highlightTarget: HighlightTarget? = null,
     val densityConfig: UiDensityConfig = UiDensityConfig(),
+    val mrPatternHistory: List<String> = emptyList(),
+    val mrFindHistory: List<String> = emptyList(),
+    val mrReplaceHistory: List<String> = emptyList(),
 )

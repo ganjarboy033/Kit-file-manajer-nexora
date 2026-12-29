@@ -1,5 +1,6 @@
 package com.nexfm
 
+import android.os.Environment
 import android.text.format.Formatter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -35,10 +36,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SavedSearch
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Usb
@@ -74,6 +77,17 @@ fun LocalStorageDrawer(
 ) {
     val t = Nx.tokens
     val ctx = LocalContext.current
+    val activePane = ui.panes.getOrNull(ui.activePane)
+    val activeLabel = when {
+        activePane == null -> "Panel KIRI"
+        activePane.id == "left" -> "Panel KIRI"
+        activePane.id == "right" -> "Panel KANAN"
+        activePane.kind == PaneKind.TRASH -> "Tempat Sampah"
+        else -> activePane.title
+    }
+    val defaultRoot = Environment.getExternalStorageDirectory().path
+    val isTrashActive = activePane?.kind == PaneKind.TRASH
+    val hasCustomHome = activePane != null && !isTrashActive && activePane.homePath.isNotEmpty() && activePane.homePath != defaultRoot
 
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
@@ -113,7 +127,7 @@ fun LocalStorageDrawer(
                     ) {
                         Column {
                             Text("Lokal & Alat", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                            Text("Panel ${if (ui.activePane == 0) "KIRI" else "KANAN"} aktif", color = t.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("$activeLabel aktif", color = t.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Row {
                             IconButton(onClick = { ops.refreshVolumes() }) {
@@ -264,7 +278,51 @@ fun LocalStorageDrawer(
                         item { DrawerActionRow(Icons.Rounded.PieChart, "Analisis ukuran folder") { onDismiss(); ops.analyzeSizes() } }
                         item { DrawerActionRow(Icons.Rounded.CleaningServices, "Cari duplikat & sampah") { onDismiss(); ops.scanJunk() } }
                         item { DrawerActionRow(Icons.Rounded.BookmarkAdd, "Bookmark folder aktif") { onDismiss(); ops.bookmarkHere() } }
-                        item { DrawerActionRow(Icons.Rounded.Home, "Setel sebagai homepage") { onDismiss(); ops.setHomeHere() } }
+                        item {
+                            DrawerActionRow(
+                                icon = Icons.Rounded.Home,
+                                label = "Ke homepage ($activeLabel)",
+                                subtitle = if (isTrashActive) "Terkunci di daftar utama Tempat Sampah" else activePane?.homePath,
+                            ) {
+                                onDismiss()
+                                ops.goHome(ui.activePane)
+                            }
+                        }
+                        if (isTrashActive) {
+                            item {
+                                DrawerActionRow(
+                                    icon = Icons.Rounded.Lock,
+                                    label = "Homepage ($activeLabel) terkunci",
+                                    subtitle = "Tab Sampah tetap di direktori Tempat Sampah",
+                                ) {
+                                    onDismiss()
+                                    ops.setHomeHere(ui.activePane)
+                                }
+                            }
+                        } else {
+                            item {
+                                DrawerActionRow(
+                                    icon = Icons.Rounded.Home,
+                                    label = "Setel sebagai homepage ($activeLabel)",
+                                    subtitle = activePane?.dir?.path,
+                                ) {
+                                    onDismiss()
+                                    ops.setHomeHere(ui.activePane)
+                                }
+                            }
+                            if (hasCustomHome) {
+                                item {
+                                    DrawerActionRow(
+                                        icon = Icons.Rounded.RestartAlt,
+                                        label = "Reset homepage default ($activeLabel)",
+                                        subtitle = defaultRoot,
+                                    ) {
+                                        onDismiss()
+                                        ops.resetHomeToDefault(ui.activePane)
+                                    }
+                                }
+                            }
+                        }
                         item {
                             DrawerActionRow(
                                 if (ui.hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
@@ -280,7 +338,7 @@ fun LocalStorageDrawer(
 }
 
 @Composable
-private fun DrawerActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun DrawerActionRow(icon: ImageVector, label: String, subtitle: String? = null, onClick: () -> Unit) {
     val t = Nx.tokens
     GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), onClick = onClick) {
         Row(
@@ -289,7 +347,12 @@ private fun DrawerActionRow(icon: ImageVector, label: String, onClick: () -> Uni
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(icon, contentDescription = null, tint = t.accent, modifier = Modifier.size(18.dp))
-            Text(label, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text(label, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, color = t.palette.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

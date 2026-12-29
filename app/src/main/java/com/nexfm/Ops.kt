@@ -47,15 +47,24 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
 class Ops(app: Application) : AndroidViewModel(app) {
     companion object {
         const val TRASH = ".FileLiteTrash"
+        const val MR_HIST_PATTERN = "mr_hist_pattern"
+        const val MR_HIST_FIND = "mr_hist_find"
+        const val MR_HIST_REPLACE = "mr_hist_replace"
+        private const val KEY_TABS_STATE = "tabs_state_v1"
+        private const val KEY_ACTIVE_TAB = "active_tab_v1"
         private val CODE_EXT = Regex(".*\\.(txt|md|json|xml|yml|yaml|java|kt|js|ts|html|css|py|c|cpp|h|gradle|properties|ini|conf|log|csv|smali)$")
         private val SEARCH_EXT = Regex(".*\\.(txt|md|json|xml|yml|yaml|java|kt|js|ts|html|css|py|c|cpp|h|sh|gradle|properties|ini|conf|log|csv)$")
         private val IMG_EXT = Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp|svg|heic|avif)$")
         private val FONT_EXT = Regex(".*\\.(ttf|otf)$")
         private val ZIP_EXTS = setOf("zip", "jar", "apk", "apks", "apkm", "xapk", "aar", "epub", "docx", "cbz")
+        private val MR_ZNUM = Regex("\\{z(\\d+)\\}")
+        private val MR_NUM = Regex("\\{(\\d+)\\}")
 
         fun isZip(name: String): Boolean {
             val s = name.lowercase()
@@ -90,11 +99,87 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
         fun inside(child: File, parent: File): Boolean =
             (child.canonicalPath + "/").startsWith(parent.canonicalPath + "/")
+
+        fun buildMultiRenamePreview(
+            files: List<File>,
+            pattern: String,
+            find: String,
+            replace: String,
+            useRegex: Boolean,
+        ): Pair<List<MultiRenamePreviewItem>, String?> {
+            val compiledRegex = if (useRegex && find.isNotEmpty()) {
+                try {
+                    Regex(find)
+                } catch (e: Exception) {
+                    return emptyList<MultiRenamePreviewItem>() to ("Regex tidak valid: ${e.message ?: "kesalahan pola"}")
+                }
+            } else {
+                null
+            }
+            val effectivePattern = pattern.ifEmpty { "{P}{S}" }
+            val previews = ArrayList<MultiRenamePreviewItem>(files.size)
+            val seenTargets = HashMap<String, Int>()
+            for ((idx, f) in files.withIndex()) {
+                val orig = f.name
+                val dot = if (f.isDirectory) -1 else orig.lastIndexOf('.')
+                val stem = if (dot > 0) orig.substring(0, dot) else orig
+                val suffix = if (dot > 0) orig.substring(dot) else ""
+
+                var next = effectivePattern.replace("{P}", stem).replace("{S}", suffix)
+                next = MR_ZNUM.replace(next) { m ->
+                    val raw = m.groupValues[1]
+                    val start = raw.toIntOrNull() ?: 1
+                    val width = maxOf(2, raw.length)
+                    (start + idx).coerceAtLeast(0).toString().padStart(width, '0')
+                }
+                next = MR_NUM.replace(next) { m ->
+                    val start = m.groupValues[1].toIntOrNull() ?: 1
+                    (start + idx).coerceAtLeast(0).toString()
+                }
+                if (find.isNotEmpty()) {
+                    next = if (compiledRegex != null) {
+                        compiledRegex.replace(next, replace)
+                    } else {
+                        next.replace(find, replace)
+                    }
+                }
+                val err = when {
+                    next.isBlank() || next == "." || next == ".." || next.contains('/') -> "Nama tidak valid"
+                    else -> null
+                }
+                val targetKey = "${f.parentFile?.path.orEmpty()}/$next"
+                seenTargets[targetKey] = (seenTargets[targetKey] ?: 0) + 1
+                previews += MultiRenamePreviewItem(f, orig, next, err)
+            }
+            val sourcePaths = files.mapTo(HashSet()) { it.path }
+            val finalPreviews = previews.map { p ->
+                val targetFile = File(p.file.parentFile, p.newName)
+                val targetKey = "${p.file.parentFile?.path.orEmpty()}/${p.newName}"
+                val dupInBatch = (seenTargets[targetKey] ?: 0) > 1
+                val existsOther = p.newName != p.oldName && targetFile.exists() && targetFile.path !in sourcePaths
+                val err = when {
+                    p.error != null -> p.error
+                    dupInBatch -> "Nama duplikat di batch"
+                    existsOther -> "Sudah ada di folder"
+                    else -> null
+                }
+                p.copy(error = err)
+            }
+            return finalPreviews to null
+        }
     }
 
-    private class PaneData(var dir: File) {
+    private class PaneData(
+        val id: String,
+        var title: String,
+        val kind: PaneKind,
+        var dir: File,
+        var homeDir: File = dir,
+        val closable: Boolean = false,
+    ) {
         var zip: File? = null
         var prefix: String = ""
+        var trashBrowseDir: File? = null
         var filter: String = ""
         var index: List<ZipNode>? = null
         var items: List<FileItem> = emptyList()
@@ -102,6 +187,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
         var loading = false
         val sel = LinkedHashSet<String>()
         var anchor: String? = null
+        var rangeWaiting = false
+        var lastSwipedIndex: Int? = null
+        var dragBaseSel: Set<String>? = null
+        var dragStartIdx: Int = -1
+        var dragDeselectingSingle: Boolean = false
         var last = Loc(dir)
         val back = ArrayDeque<Loc>()
         val fwd = ArrayDeque<Loc>()
@@ -111,14 +201,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private val prefs = ctx.getSharedPreferences("set", 0)
     val saf = SafBridge(ctx)
 
-    private val panes = listOf(PaneData(initialHome()), PaneData(initialHome()))
+    private val panes = buildInitialPanes()
     private val cancelFlag = AtomicBoolean(false)
     private val searchCancelFlag = AtomicBoolean(false)
     private var searchJob: Job? = null
     private var propJob: Job? = null
     private var sizeAnalyzeJob: Job? = null
 
-    private var activeIdx = 0
+    private var activeIdx = prefs.getInt(KEY_ACTIVE_TAB, 0).coerceIn(0, panes.lastIndex)
     private var hidden = prefs.getBoolean("hidden", false)
     private var sort = prefs.getInt("sort", 0)
     private var globalFilter = ""
@@ -134,6 +224,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(
         OpsUi(
             panes = panes.mapIndexed { idx, p -> toUi(idx, p) },
+            activePane = activeIdx,
             hidden = hidden,
             sort = sort,
             hasPermission = checkStoragePermission(),
@@ -141,6 +232,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
             history = loadHistory(),
             bookmarks = bookmarks().toList(),
             densityConfig = densityConfig,
+            mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
+            mrFindHistory = loadMrHistory(MR_HIST_FIND),
+            mrReplaceHistory = loadMrHistory(MR_HIST_REPLACE),
         ),
     )
     val ui: StateFlow<OpsUi> = _ui.asStateFlow()
@@ -156,10 +250,95 @@ class Ops(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    private fun initialHome(): File {
-        val def = Environment.getExternalStorageDirectory()
-        val saved = File(prefs.getString("home", def.path) ?: def.path)
+    private fun defaultHomeDir(): File = Environment.getExternalStorageDirectory()
+
+    private fun resolveHomeFile(path: String?): File {
+        val def = defaultHomeDir()
+        if (path.isNullOrBlank()) return def
+        val saved = File(path)
         return if (saved.isDirectory) saved else def
+    }
+
+    private fun buildInitialPanes(): MutableList<PaneData> {
+        val def = defaultHomeDir()
+        val raw = prefs.getString(KEY_TABS_STATE, null)
+        val out = mutableListOf<PaneData>()
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(raw)
+                val seen = HashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    if (!seen.add(id)) continue
+                    val kind = runCatching { PaneKind.valueOf(obj.optString("kind", "FOLDER")) }
+                        .getOrDefault(PaneKind.FOLDER)
+                    val title = obj.optString("title").ifBlank {
+                        when {
+                            id == "left" -> "Kiri"
+                            id == "right" -> "Kanan"
+                            kind == PaneKind.TRASH -> "Sampah"
+                            else -> "Tab ${out.size + 1}"
+                        }
+                    }
+                    val closable = if (id == "left" || id == "right") false else obj.optBoolean("closable", true)
+                    val homeFile = if (kind == PaneKind.TRASH) def else resolveHomeFile(obj.optString("home"))
+                    out += PaneData(
+                        id = id,
+                        title = title,
+                        kind = kind,
+                        dir = homeFile,
+                        homeDir = homeFile,
+                        closable = closable,
+                    )
+                }
+            }
+        }
+        val legacyHome = resolveHomeFile(prefs.getString("home", def.path))
+        if (out.none { it.id == "left" }) {
+            out.add(0, PaneData("left", "Kiri", PaneKind.FOLDER, legacyHome, homeDir = legacyHome, closable = false))
+        }
+        if (out.none { it.id == "right" }) {
+            val insertAt = minOf(1, out.size)
+            out.add(insertAt, PaneData("right", "Kanan", PaneKind.FOLDER, legacyHome, homeDir = legacyHome, closable = false))
+        }
+        if (raw.isNullOrBlank()) {
+            saveTabsState(out, 0)
+        }
+        return out
+    }
+
+    private fun saveTabsState(list: List<PaneData> = panes, active: Int = activeIdx) {
+        val arr = JSONArray()
+        for (p in list) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("title", p.title)
+                    put("kind", p.kind.name)
+                    put("home", if (p.kind == PaneKind.TRASH) TRASH else p.homeDir.path)
+                    put("closable", p.closable)
+                },
+            )
+        }
+        prefs.edit()
+            .putString(KEY_TABS_STATE, arr.toString())
+            .putInt(KEY_ACTIVE_TAB, active.coerceIn(0, (list.size - 1).coerceAtLeast(0)))
+            .apply()
+    }
+
+    private fun tabDisplayName(p: PaneData): String = when {
+        p.id == "left" -> "Panel KIRI"
+        p.id == "right" -> "Panel KANAN"
+        p.kind == PaneKind.TRASH -> "Tempat Sampah"
+        else -> p.title
+    }
+
+    private fun nextTabTitle(): String {
+        val used = panes.mapTo(HashSet()) { it.title }
+        var n = panes.size + 1
+        while ("Tab $n" in used) n++
+        return "Tab $n"
     }
 
     fun checkStoragePermission(): Boolean = if (Build.VERSION.SDK_INT >= 30) {
@@ -215,16 +394,75 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun cancelBusy() {
         cancelFlag.set(true)
+        sizeAnalyzeJob?.cancel()
     }
 
     fun selectPane(idx: Int) {
-        activeIdx = idx.coerceIn(0, 1)
+        if (panes.isEmpty()) return
+        activeIdx = idx.coerceIn(0, panes.lastIndex)
+        prefs.edit().putInt(KEY_ACTIVE_TAB, activeIdx).apply()
         emit()
     }
 
+    fun stepActivePane(delta: Int) {
+        if (panes.isEmpty()) return
+        val next = (activeIdx + delta).coerceIn(0, panes.lastIndex)
+        if (next != activeIdx) {
+            selectPane(next)
+        }
+    }
+
+    fun oppositeIdx(paneIdx: Int = activeIdx): Int {
+        if (panes.size <= 1) return 0
+        val leftNeighbor = paneIdx - 1
+        if (leftNeighbor >= 0 && panes[leftNeighbor].kind == PaneKind.FOLDER) return leftNeighbor
+        val rightNeighbor = paneIdx + 1
+        if (rightNeighbor < panes.size && panes[rightNeighbor].kind == PaneKind.FOLDER) return rightNeighbor
+        return panes.indices.firstOrNull { it != paneIdx && panes[it].kind == PaneKind.FOLDER }
+            ?: if (paneIdx == 0) 1 else 0
+    }
+
+    fun addNewTab(kind: PaneKind = PaneKind.FOLDER, startDir: File? = null) {
+        if (kind == PaneKind.TRASH) {
+            openTrash()
+            return
+        }
+        val active = panes.getOrNull(activeIdx)
+        val baseDir = startDir ?: active?.takeIf { it.kind == PaneKind.FOLDER }?.dir ?: defaultHomeDir()
+        val newPane = PaneData(
+            id = "tab_${System.currentTimeMillis()}",
+            title = nextTabTitle(),
+            kind = PaneKind.FOLDER,
+            dir = baseDir,
+            homeDir = baseDir,
+            closable = true,
+        )
+        panes.add(newPane)
+        activeIdx = panes.lastIndex
+        saveTabsState()
+        emit()
+        load(activeIdx)
+    }
+
+    fun closeTab(idx: Int) {
+        if (idx !in panes.indices || !panes[idx].closable || panes.size <= 2) return
+        panes.removeAt(idx)
+        activeIdx = when {
+            activeIdx > idx -> activeIdx - 1
+            activeIdx >= panes.size -> panes.lastIndex
+            else -> activeIdx
+        }.coerceIn(0, panes.lastIndex)
+        saveTabsState()
+        emit()
+    }
+
+    fun refreshActivePane(idx: Int = activeIdx) {
+        if (idx in panes.indices) load(idx)
+        refreshVolumes()
+    }
+
     fun refresh() {
-        load(0)
-        load(1)
+        for (i in panes.indices) load(i)
         refreshVolumes()
     }
 
@@ -275,9 +513,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private fun toUi(idx: Int, p: PaneData): PaneUi {
         val folders = p.items.count { it.dir }
         val (used, total, free) = saf.statsFor(p.dir)
+        val displayDir = p.trashBrowseDir ?: p.dir
         return PaneUi(
+            id = p.id,
             index = idx,
-            dir = p.dir,
+            title = p.title,
+            kind = p.kind,
+            closable = p.closable,
+            dir = displayDir,
             zip = p.zip,
             prefix = p.prefix,
             filter = p.filter,
@@ -289,9 +532,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
             usedText = Formatter.formatShortFileSize(ctx, used),
             freeText = Formatter.formatShortFileSize(ctx, free),
             totalText = Formatter.formatShortFileSize(ctx, total),
-            canBack = p.back.isNotEmpty(),
+            canBack = p.back.isNotEmpty() || p.trashBrowseDir != null,
             canFwd = p.fwd.isNotEmpty(),
             loading = p.loading,
+            homePath = if (p.kind == PaneKind.TRASH) TRASH else p.homeDir.path,
         )
     }
 
@@ -299,21 +543,27 @@ class Ops(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 panes = panes.mapIndexed { idx, p -> toUi(idx, p) },
-                activePane = activeIdx,
+                activePane = activeIdx.coerceIn(0, panes.lastIndex),
                 hidden = hidden,
                 sort = sort,
                 globalFilter = globalFilter,
                 hasPermission = checkStoragePermission(),
                 bookmarks = bookmarks().toList(),
                 densityConfig = densityConfig,
+                mrPatternHistory = loadMrHistory(MR_HIST_PATTERN),
+                mrFindHistory = loadMrHistory(MR_HIST_FIND),
+                mrReplaceHistory = loadMrHistory(MR_HIST_REPLACE),
             )
         }
     }
 
     private fun load(idx: Int) {
+        if (idx !in panes.indices) return
         val p = panes[idx]
         val gen = ++p.generation
+        val kind = p.kind
         val dir = p.dir
+        val trashSub = p.trashBrowseDir
         val zip = p.zip
         val prefix = p.prefix
         val filter = p.filter.lowercase()
@@ -331,7 +581,37 @@ class Ops(app: Application) : AndroidViewModel(app) {
             var index = cached
             var err: String? = null
             try {
-                if (zip == null) {
+                if (kind == PaneKind.TRASH) {
+                    if (trashSub != null) {
+                        out.addAll(FastEngine.listDirectoryFast(trashSub, showHidden = true, includeChildCount = showCounts, saf = saf))
+                    } else {
+                        for (v in volumes()) {
+                            val slots = File(v, TRASH).listFiles() ?: continue
+                            for (slot in slots) {
+                                val d = File(slot, "d").listFiles()
+                                if (d.isNullOrEmpty()) continue
+                                val data = d[0]
+                                val origin = runCatching {
+                                    BufferedReader(InputStreamReader(FileInputStream(File(slot, "asal")), Charsets.UTF_8)).use { it.readLine() }
+                                }.getOrNull() ?: continue
+                                val isDir = data.isDirectory
+                                val size = if (isDir) 0L else data.length()
+                                val count = if (isDir && showCounts) data.list()?.size ?: -1 else -1
+                                out += FileItem(
+                                    name = data.name,
+                                    entry = slot.path,
+                                    file = data,
+                                    dir = isDir,
+                                    size = size,
+                                    time = data.lastModified(),
+                                    childCount = count,
+                                    trashSlot = slot,
+                                    trashOrigin = origin,
+                                )
+                            }
+                        }
+                    }
+                } else if (zip == null) {
                     out.addAll(FastEngine.listDirectoryFast(dir, showHidden, showCounts, saf))
                 } else {
                     // Lazy Open: hanya membaca Central Directory header ZIP tanpa mengekstrak isi
@@ -399,13 +679,21 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
 
             withContext(Dispatchers.Main) {
-                if (gen != p.generation) return@withContext
+                if (idx !in panes.indices || gen != p.generation) return@withContext
                 p.loading = false
                 p.index = index
                 p.items = out
                 val keys = out.mapTo(HashSet()) { it.key }
                 p.sel.retainAll(keys)
-                if (p.anchor !in keys) p.anchor = null
+                if (p.sel.isEmpty()) {
+                    p.lastSwipedIndex = null
+                } else if (p.lastSwipedIndex != null && p.lastSwipedIndex !in out.indices) {
+                    p.lastSwipedIndex = null
+                }
+                if (p.anchor !in keys) {
+                    p.anchor = null
+                    p.rangeWaiting = false
+                }
                 val hl = pendingHighlight
                 if (hl != null && hl.paneIdx == idx) {
                     pendingHighlight = null
@@ -423,50 +711,209 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     private fun go(idx: Int, record: Boolean = true) {
         val p = panes[idx]
-        val cur = Loc(p.dir, p.zip, p.prefix)
-        if (p.last != cur) {
-            p.back.push(p.last)
-            p.fwd.clear()
-            p.last = cur
+        if (p.kind != PaneKind.TRASH) {
+            val cur = Loc(p.dir, p.zip, p.prefix)
+            if (p.last != cur) {
+                p.back.push(p.last)
+                p.fwd.clear()
+                p.last = cur
+            }
+            if (record) {
+                if (p.zip != null && p.prefix.isEmpty()) {
+                    recordHistory(HistoryEntry(HistoryKind.ARCHIVE, p.zip!!.name, p.zip!!.path))
+                } else if (p.zip == null) {
+                    recordHistory(HistoryEntry(HistoryKind.FOLDER, p.dir.name.ifEmpty { "/" }, p.dir.path))
+                }
+            }
         }
         p.filter = ""
         p.sel.clear()
         p.anchor = null
+        p.rangeWaiting = false
+        p.lastSwipedIndex = null
         activeIdx = idx
-        if (record) {
-            if (p.zip != null && p.prefix.isEmpty()) {
-                recordHistory(HistoryEntry(HistoryKind.ARCHIVE, p.zip!!.name, p.zip!!.path))
-            } else if (p.zip == null) {
-                recordHistory(HistoryEntry(HistoryKind.FOLDER, p.dir.name.ifEmpty { "/" }, p.dir.path))
-            }
-        }
         emit()
         load(idx)
     }
 
     fun clearSelection(idx: Int = activeIdx) {
+        if (idx !in panes.indices) return
         val p = panes[idx]
         p.sel.clear()
         p.anchor = null
+        p.rangeWaiting = false
+        p.lastSwipedIndex = null
         emit()
     }
 
+    fun beginDragSelect(idx: Int, startIdx: Int) {
+        if (idx !in panes.indices) return
+        val p = panes[idx]
+        if (startIdx !in p.items.indices) return
+        activeIdx = idx
+        val startKey = p.items[startIdx].key
+        val waitingFrom = p.items.indexOfFirst { it.key == p.anchor }
+        if (p.rangeWaiting && waitingFrom >= 0) {
+            val lo = minOf(waitingFrom, startIdx)
+            val hi = maxOf(waitingFrom, startIdx)
+            for (i in lo..hi) p.sel.add(p.items[i].key)
+            p.anchor = p.items[startIdx].key
+            p.lastSwipedIndex = startIdx
+            p.rangeWaiting = false
+            p.dragBaseSel = p.sel.toSet()
+            p.dragStartIdx = startIdx
+            p.dragDeselectingSingle = false
+            emit()
+            return
+        }
+
+        // Range selection lintas-scroll ala MT Manager:
+        // jika lastSwipedIndex sudah ada dan valid, pilih semua item dari min..max tanpa menghapus seleksi lama
+        val prevSwiped = p.lastSwipedIndex?.takeIf { it in p.items.indices }
+        p.rangeWaiting = false
+        if (prevSwiped != null && prevSwiped != startIdx) {
+            val lo = minOf(prevSwiped, startIdx)
+            val hi = maxOf(prevSwiped, startIdx)
+            for (i in lo..hi) {
+                p.sel.add(p.items[i].key)
+            }
+            p.lastSwipedIndex = startIdx
+            p.anchor = startKey
+            p.dragDeselectingSingle = false
+            p.dragBaseSel = p.sel.toSet()
+            p.dragStartIdx = startIdx
+            emit()
+            return
+        }
+
+        p.dragDeselectingSingle = startKey in p.sel
+        p.dragBaseSel = p.sel.toSet()
+        p.dragStartIdx = startIdx
+        if (p.dragDeselectingSingle) {
+            p.sel.remove(startKey)
+            p.anchor = null
+            if (p.sel.isEmpty()) p.lastSwipedIndex = null
+        } else {
+            p.sel.add(startKey)
+            p.anchor = startKey
+            p.lastSwipedIndex = startIdx
+        }
+        emit()
+    }
+
+    fun updateDragSelect(idx: Int, endIdx: Int) {
+        if (idx !in panes.indices) return
+        val p = panes[idx]
+        val base = p.dragBaseSel ?: return
+        val startIdx = p.dragStartIdx
+        if (startIdx !in p.items.indices || endIdx !in p.items.indices) return
+        if (endIdx != startIdx) {
+            p.dragDeselectingSingle = false
+        }
+        val lo = minOf(startIdx, endIdx)
+        val hi = maxOf(startIdx, endIdx)
+        p.sel.clear()
+        if (p.dragDeselectingSingle && lo == hi) {
+            p.sel.addAll(base - p.items[startIdx].key)
+            p.anchor = null
+            if (p.sel.isEmpty()) p.lastSwipedIndex = null
+        } else {
+            p.sel.addAll(base)
+            for (i in lo..hi) {
+                p.sel.add(p.items[i].key)
+            }
+            p.anchor = p.items[endIdx].key
+            p.lastSwipedIndex = endIdx
+        }
+        emit()
+    }
+
+    fun endDragSelect(idx: Int) {
+        if (idx !in panes.indices) return
+        val p = panes[idx]
+        p.dragBaseSel = null
+        p.dragStartIdx = -1
+        p.dragDeselectingSingle = false
+        if (p.sel.isEmpty()) p.lastSwipedIndex = null
+    }
+
     fun swipeSelect(idx: Int, pos: Int) {
+        if (idx !in panes.indices) return
         val p = panes[idx]
         if (pos < 0 || pos >= p.items.size) return
         activeIdx = idx
         val k = p.items[pos].key
         val from = p.items.indexOfFirst { it.key == p.anchor }
-        if (from >= 0 && from != pos) {
-            for (i in minOf(from, pos)..maxOf(from, pos)) p.sel.add(p.items[i].key)
-            p.anchor = null
-        } else if (!p.sel.remove(k)) {
-            p.sel.add(k)
-            p.anchor = k
-        } else {
-            p.anchor = null
+        val prevSwiped = p.lastSwipedIndex?.takeIf { it in p.items.indices }
+        when {
+            from >= 0 && from != pos && p.rangeWaiting -> {
+                for (i in minOf(from, pos)..maxOf(from, pos)) p.sel.add(p.items[i].key)
+                p.anchor = k
+                p.lastSwipedIndex = pos
+                p.rangeWaiting = false
+            }
+            prevSwiped != null && prevSwiped != pos -> {
+                for (i in minOf(prevSwiped, pos)..maxOf(prevSwiped, pos)) p.sel.add(p.items[i].key)
+                p.anchor = k
+                p.lastSwipedIndex = pos
+                p.rangeWaiting = false
+            }
+            !p.sel.remove(k) -> {
+                p.sel.add(k)
+                p.anchor = k
+                p.lastSwipedIndex = pos
+                p.rangeWaiting = false
+            }
+            else -> {
+                p.anchor = null
+                p.rangeWaiting = false
+                if (p.sel.isEmpty()) p.lastSwipedIndex = null
+            }
         }
         emit()
+    }
+
+    fun invertSelection(idx: Int = activeIdx) {
+        if (idx !in panes.indices) return
+        val p = panes[idx]
+        activeIdx = idx
+        val next = LinkedHashSet<String>()
+        for (it in p.items) {
+            if (it.key !in p.sel) next.add(it.key)
+        }
+        p.sel.clear()
+        p.sel.addAll(next)
+        p.anchor = null
+        p.rangeWaiting = false
+        if (p.sel.isEmpty()) p.lastSwipedIndex = null
+        emit()
+    }
+
+    fun rangeSelect(idx: Int = activeIdx) {
+        if (idx !in panes.indices) return
+        val p = panes[idx]
+        if (p.items.isEmpty()) return
+        activeIdx = idx
+        val indices = p.items.mapIndexedNotNull { i, item -> if (item.key in p.sel) i else null }
+        when {
+            indices.size >= 2 -> {
+                val from = indices.first()
+                val to = indices.last()
+                for (i in from..to) p.sel.add(p.items[i].key)
+                p.anchor = null
+                p.rangeWaiting = false
+                emit()
+            }
+            indices.size == 1 -> {
+                p.anchor = p.items[indices[0]].key
+                p.rangeWaiting = true
+                toast("Ketuk item akhir untuk memilih rentang")
+                emit()
+            }
+            else -> {
+                toast("Pilih minimal 1 item terlebih dahulu")
+            }
+        }
     }
 
     fun onItemTap(idx: Int, item: FileItem) {
@@ -474,11 +921,25 @@ class Ops(app: Application) : AndroidViewModel(app) {
         val p = panes[idx]
         if (p.sel.isNotEmpty()) {
             val k = item.key
+            val from = p.items.indexOfFirst { it.key == p.anchor }
+            val to = p.items.indexOfFirst { it.key == k }
+            if (p.rangeWaiting && from >= 0 && to >= 0) {
+                for (i in minOf(from, to)..maxOf(from, to)) p.sel.add(p.items[i].key)
+                p.anchor = null
+                p.rangeWaiting = false
+                emit()
+                return
+            }
             if (k in p.sel) {
-                openActionSheetForPane(idx)
+                p.sel.remove(k)
+                if (p.anchor == k) p.anchor = null
+                p.rangeWaiting = false
+                if (p.sel.isEmpty()) p.lastSwipedIndex = null
+                emit()
             } else {
                 p.sel.add(k)
                 p.anchor = k
+                p.rangeWaiting = false
                 emit()
             }
             return
@@ -489,6 +950,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun onItemLongPress(idx: Int, item: FileItem) {
         activeIdx = idx
         val p = panes[idx]
+        p.rangeWaiting = false
         val list = if (item.key in p.sel) p.items.filter { it.key in p.sel } else listOf(item)
         _ui.update { it.copy(modal = ActiveModal.ActionSheet(idx, list)) }
     }
@@ -503,6 +965,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
             clearSelection(activeIdx)
             return true
         }
+        if (p.kind == PaneKind.TRASH) {
+            if (p.trashBrowseDir != null) {
+                up(activeIdx)
+                return true
+            }
+            if (p.closable && panes.size > 2) {
+                closeTab(activeIdx)
+                return true
+            }
+            return false
+        }
         if (p.zip == null && p.dir == Environment.getExternalStorageDirectory()) {
             return false
         }
@@ -512,6 +985,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun history(forward: Boolean) {
         val p = panes[activeIdx]
+        if (p.kind == PaneKind.TRASH) {
+            if (!forward && p.trashBrowseDir != null) up(activeIdx)
+            return
+        }
         val from = if (forward) p.fwd else p.back
         val to = if (forward) p.back else p.fwd
         if (from.isEmpty()) return
@@ -525,12 +1002,27 @@ class Ops(app: Application) : AndroidViewModel(app) {
         p.filter = ""
         p.sel.clear()
         p.anchor = null
+        p.rangeWaiting = false
+        p.lastSwipedIndex = null
         emit()
         load(activeIdx)
     }
 
     fun up(idx: Int = activeIdx) {
+        if (idx !in panes.indices) return
         val p = panes[idx]
+        if (p.kind == PaneKind.TRASH) {
+            val sub = p.trashBrowseDir ?: return
+            val parent = sub.parentFile
+            p.trashBrowseDir = if (parent != null && parent.name != "d" && !(parent.path + "/").endsWith("/$TRASH")) parent else null
+            p.sel.clear()
+            p.anchor = null
+            p.rangeWaiting = false
+            p.lastSwipedIndex = null
+            emit()
+            load(idx)
+            return
+        }
         if (p.zip != null) {
             if (p.prefix.isEmpty()) {
                 p.zip = null
@@ -546,11 +1038,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectAll(idx: Int = activeIdx) {
+        if (idx !in panes.indices) return
         val p = panes[idx]
         activeIdx = idx
+        p.rangeWaiting = false
         if (p.sel.size == p.items.size && p.items.isNotEmpty()) {
             p.sel.clear()
             p.anchor = null
+            p.lastSwipedIndex = null
         } else {
             p.sel.clear()
             p.items.forEach { p.sel.add(it.key) }
@@ -560,6 +1055,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun openActionSheetForPane(idx: Int = activeIdx) {
+        if (idx !in panes.indices) return
         val p = panes[idx]
         val list = p.items.filter { it.key in p.sel }
         if (list.isEmpty()) return
@@ -568,12 +1064,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectAllForSheet(idx: Int = activeIdx) {
+        if (idx !in panes.indices) return
         val p = panes[idx]
         if (p.items.isEmpty()) return
         activeIdx = idx
         p.sel.clear()
         p.items.forEach { p.sel.add(it.key) }
         p.anchor = null
+        p.rangeWaiting = false
         emit()
         _ui.update { it.copy(modal = ActiveModal.ActionSheet(idx, p.items.toList())) }
     }
@@ -582,6 +1080,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
         val p = panes[idx]
         val list = p.items.filter { it.key in p.sel }
         if (list.isEmpty()) return
+        if (p.kind == PaneKind.TRASH) {
+            if (move) moveOutOfTrash(idx, list)
+            else {
+                val files = list.mapNotNull { it.file }
+                if (files.isNotEmpty()) copyOrMove(idx, files, false)
+            }
+            return
+        }
         if (p.zip != null) {
             if (move) {
                 toast("Gunakan Ekstrak atau Hapus dari menu arsip")
@@ -596,6 +1102,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun quickDeleteSelected(idx: Int = activeIdx) {
         val p = panes[idx]
+        if (p.kind == PaneKind.TRASH) {
+            val list = p.items.filter { it.key in p.sel }
+            if (list.isNotEmpty()) promptDeleteTrash(idx, list)
+            return
+        }
         if (p.zip != null) {
             val list = p.items.filter { it.key in p.sel }
             if (list.isNotEmpty()) promptDeleteFromZip(idx, list)
@@ -607,9 +1118,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun syncPanes() {
         val srcIdx = activeIdx
-        val dstIdx = 1 - srcIdx
+        val dstIdx = oppositeIdx(srcIdx)
+        if (srcIdx == dstIdx) return
         val src = panes[srcIdx]
         val dst = panes[dstIdx]
+        if (src.kind == PaneKind.TRASH) {
+            toast("Beralih ke folder dulu untuk menyamakan panel")
+            return
+        }
         dst.dir = src.dir
         dst.zip = src.zip
         dst.prefix = src.prefix
@@ -645,6 +1161,22 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     private fun openItem(idx: Int, it: FileItem) {
         val p = panes[idx]
+        if (p.kind == PaneKind.TRASH) {
+            val file = it.file ?: return
+            when {
+                it.dir -> {
+                    p.trashBrowseDir = file
+                    p.sel.clear()
+                    p.anchor = null
+                    p.rangeWaiting = false
+                    p.lastSwipedIndex = null
+                    emit()
+                    load(idx)
+                }
+                else -> openFile(file)
+            }
+            return
+        }
         if (p.zip == null) {
             val file = it.file ?: return
             when {
@@ -763,11 +1295,63 @@ class Ops(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    fun setHomeHere() {
-        val p = panes[activeIdx]
-        prefs.edit().putString("home", p.dir.path).apply()
+    fun setHomeHere(paneIdx: Int = activeIdx) {
+        val p = panes.getOrNull(paneIdx) ?: return
         dismissModal()
-        toast("Homepage disetel")
+        if (p.kind == PaneKind.TRASH) {
+            toast("Homepage tab Tempat Sampah dikunci di direktori Tempat Sampah")
+            return
+        }
+        p.homeDir = p.dir
+        saveTabsState()
+        emit()
+        toast("Homepage ${tabDisplayName(p)} disetel ke ${p.dir.name.ifEmpty { p.dir.path }}")
+    }
+
+    fun goHome(paneIdx: Int = activeIdx) {
+        val p = panes.getOrNull(paneIdx) ?: return
+        dismissModal()
+        if (p.kind == PaneKind.TRASH) {
+            p.trashBrowseDir = null
+            p.sel.clear()
+            p.anchor = null
+            p.rangeWaiting = false
+            p.lastSwipedIndex = null
+            load(paneIdx)
+            toast("Tempat Sampah dikembalikan ke daftar utama")
+            return
+        }
+        val target = if (p.homeDir.isDirectory) p.homeDir else defaultHomeDir()
+        p.homeDir = target
+        p.dir = target
+        p.zip = null
+        p.index = null
+        p.prefix = ""
+        p.sel.clear()
+        p.anchor = null
+        p.rangeWaiting = false
+        p.lastSwipedIndex = null
+        saveTabsState()
+        go(paneIdx)
+        toast("${tabDisplayName(p)} ke homepage: ${target.name.ifEmpty { target.path }}")
+    }
+
+    fun resetHomeToDefault(paneIdx: Int = activeIdx, navigate: Boolean = false) {
+        val p = panes.getOrNull(paneIdx) ?: return
+        if (p.kind == PaneKind.TRASH) {
+            goHome(paneIdx)
+            return
+        }
+        val def = defaultHomeDir()
+        p.homeDir = def
+        saveTabsState()
+        if (navigate) {
+            goHome(paneIdx)
+        } else {
+            dismissModal()
+            emit()
+            toast("Homepage ${tabDisplayName(p)} dikembalikan ke default")
+        }
     }
 
     fun bookmarkHere() {
@@ -797,13 +1381,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun jumpTo(dir: File, paneIdx: Int = activeIdx) {
-        val p = panes[paneIdx]
+        val targetIdx = if (panes.getOrNull(paneIdx)?.kind == PaneKind.TRASH) oppositeIdx(paneIdx) else paneIdx
+        val p = panes[targetIdx]
         p.dir = dir
         p.zip = null
         p.index = null
         p.prefix = ""
         dismissModal()
-        go(paneIdx)
+        go(targetIdx)
     }
 
     fun removeBookmark(path: String) {
@@ -979,7 +1564,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                         compressedSize = e.compressedSize,
                     )
                 }
-            val sr = ActiveModal.SearchResults(zip, q, matches, scanning = false, scannedDirs = 1)
+            val sr = ActiveModal.SearchResults(zip, q, matches, scanning = false, scannedDirs = 1, progress = 1f)
             _ui.update { it.copy(modal = sr, lastSearch = sr) }
             if (matches.isEmpty()) toast("Tidak ditemukan di arsip")
             return
@@ -990,7 +1575,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         searchJob?.cancel()
         searchCancelFlag.set(false)
 
-        val initial = ActiveModal.SearchResults(root, q, emptyList(), scanning = true, scannedDirs = 0)
+        val initial = ActiveModal.SearchResults(root, q, emptyList(), scanning = true, scannedDirs = 0, progress = 0.02f)
         _ui.update { it.copy(modal = initial, lastSearch = initial) }
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
@@ -999,20 +1584,25 @@ class Ops(app: Application) : AndroidViewModel(app) {
             val channel = Channel<File>(Channel.UNLIMITED)
             val pendingDirs = AtomicInteger(1)
             val scannedDirs = AtomicInteger(0)
+            var peakProgress = 0.02f
             channel.trySend(root)
 
             val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(4, 8)
 
-            // Batching / Throttling UI updater (every 150ms)
+            // Batching / Throttling UI updater (every 150ms) dengan progress 0%-100%
             val tickerJob = launch {
                 while (isActive && !searchCancelFlag.get() && pendingDirs.get() > 0) {
                     delay(150L)
                     val snap = foundQueue.toList()
                     val dirs = scannedDirs.get()
+                    val pend = pendingDirs.get().coerceAtLeast(0)
+                    val est = (dirs.toFloat() / (dirs + pend).coerceAtLeast(1)).coerceIn(0.03f, 0.96f)
+                    if (est > peakProgress) peakProgress = est
+                    val prog = peakProgress
                     withContext(Dispatchers.Main) {
                         _ui.update { st ->
                             val fs = st.lastSearch?.isFullscreen ?: false
-                            val next = ActiveModal.SearchResults(root, q, snap, scanning = true, scannedDirs = dirs, isFullscreen = fs)
+                            val next = ActiveModal.SearchResults(root, q, snap, scanning = true, scannedDirs = dirs, progress = prog, isFullscreen = fs)
                             st.copy(
                                 lastSearch = next,
                                 modal = if (st.modal is ActiveModal.SearchResults) next else st.modal,
@@ -1104,7 +1694,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) {
                 _ui.update { st ->
                     val fs = st.lastSearch?.isFullscreen ?: false
-                    val doneState = ActiveModal.SearchResults(root, q, finalList, scanning = false, scannedDirs = finalDirs, isFullscreen = fs)
+                    val doneState = ActiveModal.SearchResults(root, q, finalList, scanning = false, scannedDirs = finalDirs, progress = 1f, isFullscreen = fs)
                     st.copy(
                         lastSearch = doneState,
                         modal = if (st.modal is ActiveModal.SearchResults) doneState else st.modal,
@@ -1121,7 +1711,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
      */
     fun revealSearchHit(item: FileItem) {
         dismissModal()
-        val paneIdx = activeIdx
+        val paneIdx = if (panes.getOrNull(activeIdx)?.kind == PaneKind.TRASH) oppositeIdx(activeIdx) else activeIdx
         val p = panes[paneIdx]
         if (item.entry.isNotEmpty() && item.file != null) {
             p.dir = item.file.parentFile ?: p.dir
@@ -1177,7 +1767,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     // ---------- Actions on selected items & Full ZIP context menu ----------
     fun extractFromZip(paneIdx: Int, items: List<FileItem>) {
         val zip = panes[paneIdx].zip ?: return
-        val target = panes[1 - paneIdx].dir
+        val target = panes[oppositeIdx(paneIdx)].dir
         dismissModal()
         clearSelection(paneIdx)
         runJob("Mengekstrak") {
@@ -1320,13 +1910,29 @@ class Ops(app: Application) : AndroidViewModel(app) {
         var ok = false
         try {
             ZipFile(zip).use { srcZip ->
+                val all = Collections.list(srcZip.entries())
+                val totalEntries = all.size.coerceAtLeast(1)
+                var doneEntries = 0
+                var lastTick = 0L
                 ZipOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { zos ->
                     val buf = ByteArray(65536)
-                    val entries = srcZip.entries()
-                    while (entries.hasMoreElements()) {
+                    for (e in all) {
                         if (cancelFlag.get()) throw IOException("Dibatalkan")
-                        val e = entries.nextElement()
-                        val mappedName = mapper(e.name) ?: continue
+                        val mappedName = mapper(e.name)
+                        doneEntries++
+                        val now = System.currentTimeMillis()
+                        if (now - lastTick >= 90L || doneEntries == totalEntries) {
+                            lastTick = now
+                            updateBusy(
+                                BusyState(
+                                    title = "Memperbarui arsip",
+                                    currentItem = e.name,
+                                    doneItems = doneEntries,
+                                    totalItems = totalEntries,
+                                ),
+                            )
+                        }
+                        if (mappedName == null) continue
                         val newEntry = ZipEntry(mappedName).apply { time = e.time }
                         zos.putNextEntry(newEntry)
                         if (!e.isDirectory) {
@@ -1360,12 +1966,27 @@ class Ops(app: Application) : AndroidViewModel(app) {
         var ok = false
         try {
             ZipFile(zip).use { srcZip ->
+                val existing = Collections.list(srcZip.entries())
+                val totalSteps = (existing.size + files.size).coerceAtLeast(1)
+                var doneSteps = 0
+                var lastTick = 0L
                 ZipOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { zos ->
                     val buf = ByteArray(65536)
-                    val entries = srcZip.entries()
-                    while (entries.hasMoreElements()) {
+                    for (e in existing) {
                         if (cancelFlag.get()) throw IOException("Dibatalkan")
-                        val e = entries.nextElement()
+                        doneSteps++
+                        val now = System.currentTimeMillis()
+                        if (now - lastTick >= 90L) {
+                            lastTick = now
+                            updateBusy(
+                                BusyState(
+                                    title = if (move) "Memindahkan ke arsip" else "Menambah ke arsip",
+                                    currentItem = e.name,
+                                    doneItems = doneSteps,
+                                    totalItems = totalSteps,
+                                ),
+                            )
+                        }
                         val conflict = addedNames.any { a -> if (a.endsWith("/")) e.name.startsWith(a) else e.name == a }
                         if (conflict) continue
                         zos.putNextEntry(ZipEntry(e.name).apply { time = e.time })
@@ -1380,7 +2001,18 @@ class Ops(app: Application) : AndroidViewModel(app) {
                         }
                         zos.closeEntry()
                     }
-                    for (f in files) addToZip(zos, f, prefix + f.name)
+                    for (f in files) {
+                        addToZip(zos, f, prefix + f.name)
+                        doneSteps++
+                        updateBusy(
+                            BusyState(
+                                title = if (move) "Memindahkan ke arsip" else "Menambah ke arsip",
+                                currentItem = f.name,
+                                doneItems = doneSteps,
+                                totalItems = totalSteps,
+                            ),
+                        )
+                    }
                     ok = true
                 }
             }
@@ -1396,7 +2028,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun copyOrMove(paneIdx: Int, files: List<File>, move: Boolean) {
-        val dstPane = panes[1 - paneIdx]
+        val dstPane = panes[oppositeIdx(paneIdx)]
         dismissModal()
         clearSelection(paneIdx)
         if (dstPane.zip != null) {
@@ -1412,13 +2044,22 @@ class Ops(app: Application) : AndroidViewModel(app) {
         runJob(actionTitle) {
             val pendingCopy = mutableListOf<Pair<File, File>>()
             val fastMoved = mutableListOf<File>()
-            for (src in files) {
+            val totalRoot = files.size.coerceAtLeast(1)
+            for ((idxRoot, src) in files.withIndex()) {
                 if (cancelFlag.get()) throw IOException("Dibatalkan")
                 if (move && target == src.parentFile) continue
                 if (src.isDirectory && inside(target, src)) throw IOException("Tidak bisa ke dalam folder itu sendiri")
                 val out = unique(File(target, src.name))
                 if (move && src.renameTo(out)) {
                     fastMoved += src
+                    updateBusy(
+                        BusyState(
+                            title = actionTitle,
+                            currentItem = src.name,
+                            doneItems = idxRoot + 1,
+                            totalItems = totalRoot,
+                        ),
+                    )
                     continue
                 }
                 pendingCopy += src to out
@@ -1432,7 +2073,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
             val scanFiles = AtomicInteger(0)
             var lastScanTick = 0L
 
-            for ((src, dst) in pendingCopy) {
+            for ((srcIdx, pair) in pendingCopy.withIndex()) {
+                val (src, dst) = pair
                 FastEngine.collectCopyPlan(
                     src = src,
                     dst = dst,
@@ -1453,6 +2095,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                                     countingPhase = true,
                                     scannedFolders = dc,
                                     scannedFiles = fc,
+                                    progressOverride = (srcIdx.toFloat() / pendingCopy.size.coerceAtLeast(1)).coerceIn(0f, 0.99f),
                                 ),
                             )
                         }
@@ -1509,7 +2152,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                                 etaSeconds = eta,
                             ),
                         )
-                        delay(110L)
+                        delay(100L)
                     }
                 }
 
@@ -1530,6 +2173,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
 
             if (cancelFlag.get()) throw IOException("Dibatalkan")
+            updateBusy(
+                BusyState(
+                    title = actionTitle,
+                    currentItem = "Menyelesaikan…",
+                    doneBytes = totalBytes,
+                    totalBytes = totalBytes,
+                    doneItems = totalItems,
+                    totalItems = totalItems,
+                    progressOverride = 1f,
+                ),
+            )
             if (move) {
                 for ((src, _) in pendingCopy) {
                     if (cancelFlag.get()) break
@@ -1540,7 +2194,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun createSymlinks(paneIdx: Int, files: List<File>) {
-        val target = panes[1 - paneIdx].dir
+        val target = panes[oppositeIdx(paneIdx)].dir
         dismissModal()
         clearSelection(paneIdx)
         runJob("Membuat tautan") {
@@ -1566,35 +2220,85 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun applyMultiRename(files: List<File>, prefix: String, suffix: String, find: String, replace: String, startNo: String) {
-        if ((prefix + suffix + replace).contains("/")) {
-            toast("Nama tidak valid")
+    private fun loadMrHistory(key: String): List<String> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            List(arr.length()) { i -> arr.getString(i) }.filter { it.isNotEmpty() }.take(15)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveMrHistoryEntry(key: String, value: String) {
+        if (value.isEmpty()) return
+        val list = loadMrHistory(key).toMutableList()
+        list.remove(value)
+        list.add(0, value)
+        val arr = org.json.JSONArray()
+        list.take(15).forEach { arr.put(it) }
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
+    fun removeMrHistory(key: String, value: String) {
+        val list = loadMrHistory(key).toMutableList()
+        if (list.remove(value)) {
+            val arr = org.json.JSONArray()
+            list.forEach { arr.put(it) }
+            prefs.edit().putString(key, arr.toString()).apply()
+            emit()
+        }
+    }
+
+    fun applyMultiRenamePattern(
+        files: List<File>,
+        pattern: String,
+        find: String,
+        replace: String,
+        useRegex: Boolean,
+    ) {
+        val (previews, err) = buildMultiRenamePreview(files, pattern, find, replace, useRegex)
+        if (err != null) {
+            toast(err)
             return
         }
-        val parsed = if (startNo.isBlank()) -1 else startNo.trim().toIntOrNull()
-        if (startNo.isNotBlank() && parsed == null) {
-            toast("Nomor tidak valid")
+        if (previews.any { it.error != null }) {
+            toast("Perbaiki bentrok atau nama tidak valid terlebih dahulu")
             return
         }
-        var no = parsed ?: -1
+        saveMrHistoryEntry(MR_HIST_PATTERN, pattern)
+        saveMrHistoryEntry(MR_HIST_FIND, find)
+        saveMrHistoryEntry(MR_HIST_REPLACE, replace)
+
+        val toRename = previews.filter { it.oldName != it.newName }
+        if (toRename.isEmpty()) {
+            dismissModal()
+            toast("Tidak ada nama yang berubah")
+            return
+        }
+
+        // Two-pass via temp names to safely handle cycles / swapped names
+        val temps = ArrayList<Pair<File, File>>(toRename.size)
         var fail = 0
-        for (f in files) {
-            val n = f.name
-            val dot = if (f.isDirectory) -1 else n.lastIndexOf('.')
-            var base = if (dot > 0) n.substring(0, dot) else n
-            val end = if (dot > 0) n.substring(dot) else ""
-            if (find.isNotEmpty()) base = base.replace(find, replace)
-            val name = prefix + base + suffix + (if (no < 0) "" else "_${no++}") + end
-            val to = File(f.parentFile, name)
-            if (name != n && (to.exists() || !saf.rename(f, to))) fail++
+        val stamp = System.currentTimeMillis()
+        for ((idx, item) in toRename.withIndex()) {
+            val tmp = File(item.file.parentFile, ".nxmr_${stamp}_$idx")
+            if (saf.rename(item.file, tmp)) {
+                temps += tmp to File(item.file.parentFile, item.newName)
+            } else {
+                fail++
+            }
+        }
+        for ((tmp, dst) in temps) {
+            if (!saf.rename(tmp, dst)) fail++
         }
         dismissModal()
-        if (fail > 0) toast("$fail item gagal (nama bentrok)")
+        emit()
+        if (fail > 0) toast("$fail item gagal diganti nama")
+        else toast("${temps.size} item berhasil diganti nama")
         refresh()
     }
 
     fun compressFiles(paneIdx: Int, files: List<File>) {
-        val target = panes[1 - paneIdx].dir
+        val target = panes[oppositeIdx(paneIdx)].dir
         dismissModal()
         clearSelection(paneIdx)
         runJob("Mengompres") {
@@ -1607,6 +2311,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                         totalBytes = st.bytes,
                         scannedFiles = st.files,
                         scannedFolders = st.folders,
+                        progressOverride = 0.05f,
                     ),
                 )
             }
@@ -1615,27 +2320,32 @@ class Ops(app: Application) : AndroidViewModel(app) {
             val doneBytes = AtomicLong(0L)
             val doneItems = AtomicInteger(0)
             val startMs = System.currentTimeMillis()
+            var lastUiMs = 0L
             try {
                 ZipOutputStream(BufferedOutputStream(saf.openOutput(out), 262144)).use { z ->
                     for (s in files) {
                         addToZipWithProgress(z, s, s.name) { name, delta, fileDone ->
                             val db = doneBytes.addAndGet(delta)
                             val di = if (fileDone) doneItems.incrementAndGet() else doneItems.get()
-                            val elapsed = maxOf(1L, System.currentTimeMillis() - startMs)
-                            val speed = (db * 1000L) / elapsed
-                            val eta = if (speed > 0L && stats.bytes > db) (stats.bytes - db) / speed else -1L
-                            updateBusy(
-                                BusyState(
-                                    title = "Mengompres ke ZIP",
-                                    currentItem = name,
-                                    doneBytes = db,
-                                    totalBytes = stats.bytes,
-                                    doneItems = di,
-                                    totalItems = stats.files,
-                                    speedBps = speed,
-                                    etaSeconds = eta,
-                                ),
-                            )
+                            val now = System.currentTimeMillis()
+                            if (fileDone || now - lastUiMs >= 90L) {
+                                lastUiMs = now
+                                val elapsed = maxOf(1L, now - startMs)
+                                val speed = (db * 1000L) / elapsed
+                                val eta = if (speed > 0L && stats.bytes > db) (stats.bytes - db) / speed else -1L
+                                updateBusy(
+                                    BusyState(
+                                        title = "Mengompres ke ZIP",
+                                        currentItem = name,
+                                        doneBytes = db,
+                                        totalBytes = stats.bytes,
+                                        doneItems = di,
+                                        totalItems = stats.files.coerceAtLeast(1),
+                                        speedBps = speed,
+                                        etaSeconds = eta,
+                                    ),
+                                )
+                            }
                         }
                     }
                     done = true
@@ -1647,7 +2357,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun promptExtractTo(paneIdx: Int, file: File) {
-        val target = panes[1 - paneIdx].dir
+        val target = panes[oppositeIdx(paneIdx)].dir
         clearSelection(paneIdx)
         _ui.update {
             it.copy(
@@ -1866,8 +2576,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
         val vols = volumes()
         var fail = 0
         var n = 0
-        for (f in files) {
+        val total = files.size.coerceAtLeast(1)
+        for ((idx, f) in files.withIndex()) {
             if (cancelFlag.get()) break
+            updateBusy(
+                BusyState(
+                    title = "Memindahkan ke sampah",
+                    currentItem = f.name,
+                    doneItems = idx,
+                    totalItems = total,
+                ),
+            )
             val vol = vols.firstOrNull { f.path.startsWith(it.path + "/") }
             if (vol == null) {
                 fail++
@@ -1884,42 +2603,188 @@ class Ops(app: Application) : AndroidViewModel(app) {
             if (!f.renameTo(File(data, f.name))) {
                 info.delete(); data.delete(); slot.delete(); fail++
             }
+            updateBusy(
+                BusyState(
+                    title = "Memindahkan ke sampah",
+                    currentItem = f.name,
+                    doneItems = idx + 1,
+                    totalItems = total,
+                ),
+            )
         }
         if (fail > 0) throw IOException("$fail item tidak bisa dipindah ke sampah (tidak dihapus)")
     }
 
     fun openTrash() {
-        val entries = mutableListOf<TrashEntry>()
-        for (v in volumes()) {
-            val s = File(v, TRASH).listFiles() ?: continue
-            for (slot in s) {
-                val d = File(slot, "d").listFiles()
-                if (d.isNullOrEmpty()) continue
-                try {
-                    BufferedReader(InputStreamReader(FileInputStream(File(slot, "asal")), Charsets.UTF_8)).use { inp ->
-                        val origin = inp.readLine() ?: return@use
-                        entries += TrashEntry(slot, d[0], origin)
-                    }
-                } catch (_: IOException) {
-                }
-            }
-        }
-        if (entries.isEmpty()) {
-            dismissModal()
-            toast("Tempat sampah kosong")
+        dismissModal()
+        val existing = panes.indexOfFirst { it.kind == PaneKind.TRASH }
+        if (existing >= 0) {
+            panes[existing].trashBrowseDir = null
+            panes[existing].sel.clear()
+            panes[existing].anchor = null
+            panes[existing].rangeWaiting = false
+            panes[existing].lastSwipedIndex = null
+            activeIdx = existing
+            emit()
+            load(existing)
             return
         }
-        _ui.update { it.copy(modal = ActiveModal.TrashDialog(entries)) }
+        val def = defaultHomeDir()
+        panes.add(
+            PaneData(
+                id = "trash",
+                title = "Sampah",
+                kind = PaneKind.TRASH,
+                dir = def,
+                homeDir = def,
+                closable = true,
+            ),
+        )
+        activeIdx = panes.lastIndex
+        saveTabsState()
+        emit()
+        load(activeIdx)
     }
 
-    fun restoreTrash(entry: TrashEntry) {
+    fun restoreTrashItems(paneIdx: Int, items: List<FileItem>) {
+        val trashItems = items.filter { it.trashSlot != null && it.file != null && it.trashOrigin != null }
+        if (trashItems.isEmpty()) return
         dismissModal()
+        clearSelection(paneIdx)
         runJob("Memulihkan") {
-            val to = File(entry.origin)
-            to.parentFile?.mkdirs()
-            if (!entry.data.renameTo(unique(to))) throw IOException("Gagal memulihkan")
-            removeRecursive(entry.slot)
+            val total = trashItems.size.coerceAtLeast(1)
+            for ((idx, item) in trashItems.withIndex()) {
+                if (cancelFlag.get()) throw IOException("Dibatalkan")
+                updateBusy(
+                    BusyState(
+                        title = "Memulihkan dari sampah",
+                        currentItem = item.name,
+                        doneItems = idx,
+                        totalItems = total,
+                    ),
+                )
+                val origin = File(item.trashOrigin!!)
+                origin.parentFile?.mkdirs()
+                val dst = unique(origin)
+                val src = item.file!!
+                if (!src.renameTo(dst)) {
+                    if (src.isDirectory) {
+                        val dirs = ArrayList<File>()
+                        val tasks = ArrayList<FastEngine.CopyTask>()
+                        FastEngine.collectCopyPlan(
+                            src, dst, saf, cancelFlag, dirs, tasks,
+                            { _, _, _ -> }, AtomicLong(), AtomicInteger(), AtomicInteger(),
+                        )
+                        dirs.forEach { saf.mkdir(it) }
+                        tasks.forEach { FastEngine.copySingleFileFast(it.src, it.dst, saf, cancelFlag) {} }
+                        removeRecursive(src)
+                    } else {
+                        FastEngine.copySingleFileFast(src, dst, saf, cancelFlag) {}
+                        removeRecursive(src)
+                    }
+                }
+                removeRecursive(item.trashSlot!!)
+                updateBusy(
+                    BusyState(
+                        title = "Memulihkan dari sampah",
+                        currentItem = item.name,
+                        doneItems = idx + 1,
+                        totalItems = total,
+                    ),
+                )
+            }
         }
+    }
+
+    fun moveOutOfTrash(paneIdx: Int, items: List<FileItem>) {
+        val trashItems = items.filter { it.trashSlot != null && it.file != null }
+        if (trashItems.isEmpty()) return
+        val dstDir = panes[oppositeIdx(paneIdx)].dir
+        dismissModal()
+        clearSelection(paneIdx)
+        runJob("Memindahkan keluar") {
+            val total = trashItems.size.coerceAtLeast(1)
+            for ((idx, item) in trashItems.withIndex()) {
+                if (cancelFlag.get()) throw IOException("Dibatalkan")
+                updateBusy(
+                    BusyState(
+                        title = "Memindahkan keluar",
+                        currentItem = item.name,
+                        doneItems = idx,
+                        totalItems = total,
+                    ),
+                )
+                val src = item.file!!
+                val dst = unique(File(dstDir, src.name))
+                if (!src.renameTo(dst)) {
+                    if (src.isDirectory) {
+                        val dirs = ArrayList<File>()
+                        val tasks = ArrayList<FastEngine.CopyTask>()
+                        FastEngine.collectCopyPlan(
+                            src, dst, saf, cancelFlag, dirs, tasks,
+                            { _, _, _ -> }, AtomicLong(), AtomicInteger(), AtomicInteger(),
+                        )
+                        dirs.forEach { saf.mkdir(it) }
+                        tasks.forEach { FastEngine.copySingleFileFast(it.src, it.dst, saf, cancelFlag) {} }
+                        removeRecursive(src)
+                    } else {
+                        FastEngine.copySingleFileFast(src, dst, saf, cancelFlag) {}
+                        removeRecursive(src)
+                    }
+                }
+                removeRecursive(item.trashSlot!!)
+                updateBusy(
+                    BusyState(
+                        title = "Memindahkan keluar",
+                        currentItem = item.name,
+                        doneItems = idx + 1,
+                        totalItems = total,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun promptDeleteTrash(paneIdx: Int, items: List<FileItem>) {
+        clearSelection(paneIdx)
+        val targets = items.mapNotNull { it.trashSlot ?: it.file }
+        if (targets.isEmpty()) return
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.ConfirmDialog(
+                    title = "Hapus permanen?",
+                    message = "Hapus permanen ${targets.size} item dari Tempat Sampah?",
+                    confirmLabel = "Hapus Permanen",
+                ) { erasePermanent(targets) },
+            )
+        }
+    }
+
+    fun emptyTrash(paneIdx: Int = activeIdx) {
+        val slots = mutableListOf<File>()
+        for (v in volumes()) {
+            File(v, TRASH).listFiles()?.let { slots.addAll(it) }
+        }
+        if (slots.isEmpty()) {
+            toast("Tempat sampah sudah kosong")
+            return
+        }
+        clearSelection(paneIdx)
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.ConfirmDialog(
+                    title = "Kosongkan Tempat Sampah?",
+                    message = "Hapus permanen semua (${slots.size}) item di Tempat Sampah?",
+                    confirmLabel = "Kosongkan",
+                ) { erasePermanent(slots) },
+            )
+        }
+    }
+
+    fun computeTrashProperties(paneIdx: Int, items: List<FileItem>) {
+        val files = items.mapNotNull { it.file }
+        if (files.isEmpty()) return
+        computeProperties(paneIdx, files)
     }
 
     // ---------- Recent, Folder Size, Junk ----------
@@ -1950,53 +2815,77 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun analyzeSizes(dir: File = panes[activeIdx].dir) {
-        if (panes[activeIdx].zip != null) {
+        val p = panes.getOrNull(activeIdx)
+        if (p?.zip != null) {
             toast("Keluar dari ZIP dulu")
             return
         }
         sizeAnalyzeJob?.cancel()
         cancelFlag.set(false)
+        dismissModal()
         val children = dir.listFiles()?.toList()
         if (children == null) {
             toast("Tidak bisa membaca folder")
             return
         }
+        if (children.isEmpty()) {
+            _ui.update {
+                it.copy(
+                    modal = ActiveModal.FolderSizes(
+                        dir = dir,
+                        entries = emptyList(),
+                        totalBytes = 0L,
+                        calculating = false,
+                        doneEntries = 0,
+                        totalEntries = 0,
+                    ),
+                )
+            }
+            return
+        }
         _ui.update {
             it.copy(
-                modal = ActiveModal.FolderSizes(
-                    dir = dir,
-                    entries = emptyList(),
-                    totalBytes = 0L,
-                    calculating = true,
-                    doneEntries = 0,
-                    totalEntries = children.size,
+                busy = BusyState(
+                    title = "Menghitung ukuran…",
+                    currentItem = children.first().name,
+                    doneItems = 0,
+                    totalItems = children.size,
+                    progressOverride = 0f,
+                    detailText = "0 / ${children.size} item • sedang memindai: ${children.first().name}",
                 ),
             )
         }
         sizeAnalyzeJob = viewModelScope.launch(Dispatchers.IO) {
+            var cancelled = false
             val entries = runCatching {
-                FastEngine.analyzeEntriesParallel(children, cancelFlag) { partial, done, total ->
-                    val sum = partial.sumOf { it.bytes }
-                    _ui.update { st ->
-                        val cur = st.modal as? ActiveModal.FolderSizes ?: return@update st
-                        st.copy(
-                            modal = cur.copy(
-                                entries = partial,
-                                totalBytes = sum,
-                                calculating = true,
-                                doneEntries = done,
-                                totalEntries = total,
-                            ),
-                        )
-                    }
+                FastEngine.analyzeEntriesParallel(children, cancelFlag) { _, done, total, currentName ->
+                    val frac = if (total > 0) (done.toFloat() / total).coerceIn(0f, 0.99f) else 0f
+                    updateBusy(
+                        BusyState(
+                            title = "Menghitung ukuran…",
+                            currentItem = currentName,
+                            doneItems = done,
+                            totalItems = total,
+                            progressOverride = frac,
+                            detailText = "$done / $total item • sedang memindai: $currentName",
+                        ),
+                    )
                 }
-            }.getOrElse { emptyList() }
+            }.getOrElse {
+                cancelled = cancelFlag.get()
+                emptyList()
+            }
             val sum = entries.sumOf { it.bytes }
             withContext(Dispatchers.Main) {
-                _ui.update { st ->
-                    val cur = st.modal as? ActiveModal.FolderSizes ?: return@update st
-                    st.copy(
-                        modal = cur.copy(
+                _ui.update { it.copy(busy = null) }
+                if (cancelled) {
+                    toast("Dibatalkan")
+                    return@withContext
+                }
+                _ui.update {
+                    it.copy(
+                        modal = ActiveModal.FolderSizes(
+                            dir = dir,
                             entries = entries,
                             totalBytes = sum,
                             calculating = false,
@@ -2015,18 +2904,61 @@ class Ops(app: Application) : AndroidViewModel(app) {
             return
         }
         dismissModal()
-        runJob("Memindai") {
+        runJob("Memindai sampah & duplikat") {
             val found = LinkedHashMap<File, String>()
             val bySize = HashMap<Long, MutableList<File>>()
-            walkJunk(root, false, found, bySize)
-            for (same in bySize.values) {
-                if (same.size < 2) continue
+            val topChildren = root.listFiles()?.toList().orEmpty()
+            val topTotal = topChildren.size.coerceAtLeast(1)
+            for ((idx, f) in topChildren.withIndex()) {
+                if (cancelFlag.get()) throw IOException("Dibatalkan")
+                updateBusy(
+                    BusyState(
+                        title = "Memindai sampah & duplikat",
+                        currentItem = f.name,
+                        doneItems = idx,
+                        totalItems = topTotal,
+                        progressOverride = ((idx.toFloat() / topTotal) * 0.72f).coerceIn(0f, 0.72f),
+                        detailText = "${idx + 1} / $topTotal item • memindai: ${f.name}",
+                    ),
+                )
+                val n = f.name.lowercase()
+                if (n == TRASH.lowercase() || canonical(f).isEmpty()) continue
+                if (f.isDirectory) {
+                    if (f.path.endsWith("/Android")) continue
+                    val c = f.list()
+                    if (c != null && c.isEmpty()) found[f] = "Folder kosong"
+                    else walkJunk(f, n == "cache" || n == ".cache" || n == ".thumbnails", found, bySize)
+                } else if (n.endsWith(".tmp") || n.endsWith(".log")) {
+                    found[f] = "File .${ext(n)}"
+                } else if (f.length() > 0) {
+                    bySize.getOrPut(f.length()) { mutableListOf() }.add(f)
+                }
+            }
+            val dupCandidates = bySize.values.filter { it.size >= 2 }
+            val dupTotal = dupCandidates.sumOf { it.size }.coerceAtLeast(1)
+            var dupDone = 0
+            for (same in dupCandidates) {
                 val first = HashMap<String, File>()
                 same.sort()
                 for (f in same) {
-                    val h = md5(f) ?: continue
-                    val prev = first.putIfAbsent(h, f)
-                    if (prev != null) found[f] = "Duplikat dari ${prev.name}"
+                    if (cancelFlag.get()) throw IOException("Dibatalkan")
+                    val frac = 0.72f + (dupDone.toFloat() / dupTotal) * 0.28f
+                    updateBusy(
+                        BusyState(
+                            title = "Memeriksa file duplikat",
+                            currentItem = f.name,
+                            doneItems = dupDone,
+                            totalItems = dupTotal,
+                            progressOverride = frac.coerceIn(0.72f, 0.99f),
+                            detailText = "Hash MD5: ${f.name}",
+                        ),
+                    )
+                    val h = md5(f)
+                    dupDone++
+                    if (h != null) {
+                        val prev = first.putIfAbsent(h, f)
+                        if (prev != null) found[f] = "Duplikat dari ${prev.name}"
+                    }
                 }
             }
             val list = found.entries.map { JunkEntry(it.key, it.value) }

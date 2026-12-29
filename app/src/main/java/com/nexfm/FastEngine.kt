@@ -187,7 +187,7 @@ object FastEngine {
     suspend fun analyzeEntriesParallel(
         children: List<File>,
         cancelFlag: AtomicBoolean,
-        onPartial: suspend (entries: List<SizeEntry>, done: Int, total: Int) -> Unit,
+        onPartial: suspend (entries: List<SizeEntry>, done: Int, total: Int, currentName: String) -> Unit,
     ): List<SizeEntry> = coroutineScope {
         val results = ConcurrentLinkedQueue<SizeEntry>()
         val queue = Channel<File>(Channel.UNLIMITED)
@@ -196,10 +196,11 @@ object FastEngine {
 
         val done = AtomicInteger(0)
         val total = children.size
+        val activeName = java.util.concurrent.atomic.AtomicReference(children.firstOrNull()?.name ?: "")
         val ticker = launch(Dispatchers.Main) {
             while (isActive && !cancelFlag.get() && done.get() < total) {
-                onPartial(results.toList().sortedByDescending { it.bytes }, done.get(), total)
-                delay(140L)
+                onPartial(results.toList().sortedByDescending { it.bytes }, done.get(), total, activeName.get())
+                delay(120L)
             }
         }
 
@@ -208,6 +209,7 @@ object FastEngine {
             launch(Dispatchers.IO) {
                 for (entry in queue) {
                     if (cancelFlag.get()) break
+                    activeName.set(entry.name)
                     if (entry.isDirectory) {
                         val st = measureParallel(listOf(entry), cancelFlag)
                         results.add(SizeEntry(entry, st.bytes, st.files, st.folders))
