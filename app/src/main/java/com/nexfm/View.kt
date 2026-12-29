@@ -6,8 +6,10 @@ import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.view.Gravity
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -33,13 +35,17 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
+import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -107,6 +113,7 @@ class View : ComponentActivity() {
                                 n.matches(MEDIA) -> MediaViewer(file)
                                 n.matches(FONT) -> FontViewer(file)
                                 n.endsWith(".apk") -> ApkViewer(file)
+                                n.endsWith(".pdf") -> PdfViewer(file)
                                 n.endsWith(".sh") -> ScriptViewer(file)
                                 else -> Text("Format tidak didukung", color = tk.palette.muted, modifier = Modifier.align(Alignment.Center))
                             }
@@ -232,6 +239,77 @@ class View : ComponentActivity() {
                 }
             }.onFailure {
                 Text("Gagal membuka: ${it.message}", color = tk.palette.muted, modifier = Modifier.padding(18.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun PdfViewer(f: File) {
+        val tk = Nx.tokens
+        var pageIndex by remember(f.path) { mutableIntStateOf(0) }
+        val holder = remember(f.path) {
+            runCatching {
+                val pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
+                val renderer = PdfRenderer(pfd)
+                pfd to renderer
+            }.getOrNull()
+        }
+        DisposableEffect(f.path) {
+            onDispose {
+                runCatching { holder?.second?.close() }
+                runCatching { holder?.first?.close() }
+            }
+        }
+        if (holder == null) {
+            GlassSurface(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Gagal membuka dokumen PDF", color = tk.palette.muted)
+                }
+            }
+            return
+        }
+        val renderer = holder.second
+        val pageCount = renderer.pageCount.coerceAtLeast(1)
+        val bmp = remember(f.path, pageIndex) {
+            runCatching {
+                renderer.openPage(pageIndex.coerceIn(0, pageCount - 1)).use { page ->
+                    val scale = 2
+                    val w = (page.width * scale).coerceAtMost(1800)
+                    val h = (page.height * scale).coerceAtMost(2600)
+                    Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
+                        b.eraseColor(AndroidColor.WHITE)
+                        page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassSurface(Modifier.weight(1f).fillMaxWidth()) {
+                if (bmp != null) {
+                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp), contentAlignment = Alignment.Center) {
+                        Image(bmp, contentDescription = "Halaman PDF ${pageIndex + 1}", modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Halaman tidak bisa dirender", color = tk.palette.muted)
+                    }
+                }
+            }
+            GlassSurface(Modifier.fillMaxWidth(), shape = CircleShape, strong = true) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    IconButton(onClick = { if (pageIndex > 0) pageIndex-- }, enabled = pageIndex > 0) {
+                        Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = "Halaman sebelumnya", tint = if (pageIndex > 0) tk.accent else tk.palette.muted.copy(0.4f))
+                    }
+                    Text("Halaman ${pageIndex + 1} / $pageCount", color = tk.palette.text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    IconButton(onClick = { if (pageIndex + 1 < pageCount) pageIndex++ }, enabled = pageIndex + 1 < pageCount) {
+                        Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = "Halaman berikutnya", tint = if (pageIndex + 1 < pageCount) tk.accent else tk.palette.muted.copy(0.4f))
+                    }
+                }
             }
         }
     }

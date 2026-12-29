@@ -150,6 +150,11 @@ class NxThemeStore(context: Context) : ThemeSettings {
         return null
     }
 
+    fun setCustomTextScale(scale: Float?) {
+        textScale = scale?.coerceIn(0.80f, 1.45f)
+        save()
+    }
+
     private fun randomize(): String {
         val r = Random.Default
         val themes = ThemePacks.filter { metaFor(it.id).category != "transparent" }

@@ -1,5 +1,8 @@
 package com.nexfm
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -9,17 +12,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +38,7 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.ChromeReaderMode
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
@@ -41,8 +49,10 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.East
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -67,8 +77,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,7 +108,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.loaders.NxLoader
 import com.nexfm.ui.theme.Nx
+import com.nexfm.ui.theme.NxThemeStore
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun OpposingActionIcon(
@@ -126,22 +142,78 @@ fun OpposingActionIcon(
 }
 
 @Composable
-fun BusyOverlay(label: String, onCancel: () -> Unit) {
+fun BusyOverlay(state: BusyState, onCancel: () -> Unit) {
     val t = Nx.tokens
+    val ctx = LocalContext.current
+    val hasByteProgress = !state.countingPhase && state.totalBytes > 0L
+    val hasItemProgress = !state.countingPhase && state.totalItems > 0
+    val progress = when {
+        hasByteProgress -> (state.doneBytes.toFloat() / state.totalBytes.toFloat()).coerceIn(0f, 1f)
+        hasItemProgress -> (state.doneItems.toFloat() / state.totalItems.toFloat()).coerceIn(0f, 1f)
+        else -> null
+    }
+    val pct = progress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
+
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)),
         contentAlignment = Alignment.Center,
     ) {
-        GlassSurface(Modifier.padding(28.dp), strong = true) {
+        GlassSurface(Modifier.fillMaxWidth().padding(24.dp), strong = true) {
             Column(
-                Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NxLoader(size = 48.dp)
-                Text(label, color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                TextButton(onClick = onCancel) {
-                    Text("Batal", color = t.accent, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NxLoader(size = 36.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(state.title, color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (state.currentItem.isNotEmpty()) {
+                            Text(state.currentItem, color = t.palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (pct != null) {
+                        Text("$pct%", color = t.accent, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    }
+                }
+
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                        color = t.accent,
+                        trackColor = t.palette.variant.copy(alpha = 0.55f),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                        color = t.accent,
+                        trackColor = t.palette.variant.copy(alpha = 0.55f),
+                    )
+                }
+
+                if (state.countingPhase) {
+                    Text(
+                        "Memindai: ${state.scannedFolders} folder · ${state.scannedFiles} file (${Formatter.formatShortFileSize(ctx, state.totalBytes)})",
+                        color = t.palette.muted,
+                        fontSize = 11.sp,
+                    )
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val byteText = if (state.totalBytes > 0L) {
+                            "${Formatter.formatShortFileSize(ctx, state.doneBytes)} / ${Formatter.formatShortFileSize(ctx, state.totalBytes)}"
+                        } else ""
+                        val itemText = if (state.totalItems > 0) "${state.doneItems}/${state.totalItems} item" else ""
+                        Text(listOf(byteText, itemText).filter { it.isNotEmpty() }.joinToString(" · "), color = t.palette.text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        val speedStr = if (state.speedBps > 0L) "${Formatter.formatShortFileSize(ctx, state.speedBps)}/d" else ""
+                        val etaStr = if (state.etaSeconds >= 0L) "Sisa ${state.etaSeconds}d" else ""
+                        Text(listOf(speedStr, etaStr).filter { it.isNotEmpty() }.joinToString(" · "), color = t.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onCancel) {
+                        Text("Batal", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -150,7 +222,7 @@ fun BusyOverlay(label: String, onCancel: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
+fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit) {
     val modal = ui.modal
     if (modal is ActiveModal.None) return
     val t = Nx.tokens
@@ -297,6 +369,12 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                     else ops.toast("Hanya untuk satu file ZIP/APK/JAR")
                                 },
                                 Triple(Icons.Rounded.BookmarkAdd, "Bookmark") { ops.addBookmarks(modal.paneIdx, files) },
+                                Triple(Icons.Rounded.ChromeReaderMode, "Baca Semua") {
+                                    if (one && !first.dir && first.file != null) {
+                                        ops.clearSelection(modal.paneIdx)
+                                        ops.openUniversalReader(first.file)
+                                    } else ops.toast("Pilih satu file untuk dibaca")
+                                },
                                 Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Buka dengan…") {
                                     if (one && !first.dir) {
                                         ops.clearSelection(modal.paneIdx)
@@ -360,9 +438,16 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
 
                     is ActiveModal.OpenWithChoice -> {
                         ModalTitle(modal.file.name)
+                        ModalRow(Icons.Rounded.ChromeReaderMode, "Baca Semua (Teks / Hex / Info)") {
+                            ops.openUniversalReader(modal.file, 0)
+                        }
                         ModalRow(Icons.Rounded.DriveFileRenameOutline, "Editor teks") { ops.dismissModal(); ops.onOpenEditor?.invoke(modal.file) }
-                        ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Penampil internal") { ops.dismissModal(); ops.openFile(modal.file) }
+                        ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Penampil internal") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
                         ModalRow(Icons.Rounded.Share, "Aplikasi lain") { ops.dismissModal(); ops.viewExternal(modal.file) }
+                    }
+
+                    is ActiveModal.UniversalReader -> {
+                        UniversalReaderContent(file = modal.file, initialTab = modal.initialTab, ops = ops)
                     }
 
                     is ActiveModal.CreateMenu -> {
@@ -432,18 +517,91 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                     }
 
                     is ActiveModal.Properties -> {
-                        ModalTitle(modal.title)
-                        SelectionContainer {
-                            Text(
-                                modal.body,
-                                color = t.palette.text,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val allCopyText = buildString {
+                            append(modal.title).append("\nPath: ").append(modal.path)
+                            append("\nTotal: ").append(Formatter.formatShortFileSize(ctx, modal.totalBytes)).append(" (${modal.totalBytes} B)")
+                            append("\nFile: ").append(modal.fileCount).append(", Folder: ").append(modal.folderCount)
+                            modal.summary.forEach { (k, v) -> append("\n$k: $v") }
+                            modal.hashes.forEach { (k, v) -> append("\n$k: $v") }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                ModalTitle(modal.title)
+                                Text(modal.path, color = t.palette.muted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = {
+                                cm.setPrimaryClip(ClipData.newPlainText(modal.title, allCopyText))
+                                ops.toast("Semua detail disalin")
+                            }) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Salin semua", tint = t.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        if (modal.counting) {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                color = t.accent,
+                                trackColor = t.palette.variant.copy(0.45f),
                             )
                         }
+                        LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            if (modal.counting) "Menghitung ukuran & isi…" else "Ringkasan Ukuran & Isi",
+                                            color = t.accent,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                        )
+                                        Text(
+                                            "${Formatter.formatShortFileSize(ctx, modal.totalBytes)} (${modal.totalBytes} B)",
+                                            color = t.palette.text,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 15.sp,
+                                        )
+                                        Text(
+                                            "${modal.fileCount} berkas · ${modal.folderCount} folder",
+                                            color = t.palette.muted,
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                }
+                            }
+                            items(modal.summary) { (k, v) ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(k, color = t.palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.32f))
+                                    SelectionContainer(Modifier.weight(0.68f)) {
+                                        Text(v, color = t.palette.text, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                            if (modal.hashes.isNotEmpty()) {
+                                item {
+                                    Text("Checksum", color = t.accent, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                                }
+                                items(modal.hashes) { (algo, digest) ->
+                                    GlassSurface(
+                                        Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        onClick = {
+                                            cm.setPrimaryClip(ClipData.newPlainText(algo, digest))
+                                            ops.toast("$algo disalin")
+                                        },
+                                    ) {
+                                        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(algo, color = t.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text(digest, color = t.palette.text, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                            }
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Salin $algo", tint = t.palette.muted, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { ops.dismissModal() }) { Text("Tutup", color = t.accent) }
+                            TextButton(onClick = { ops.dismissModal() }) { Text("Tutup", color = t.accent, fontWeight = FontWeight.Bold) }
                         }
                     }
 
@@ -487,6 +645,18 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                     ops.selectAll(ui.activePane)
                                 }
                             }
+                            item {
+                                ModalRow(
+                                    Icons.Rounded.FormatSize,
+                                    "Ukuran Font & Kepadatan (${"%.1f".format(ui.densityConfig.rowTextSp)} sp)",
+                                ) { ops.openFontSettings() }
+                            }
+                            item {
+                                ModalRow(
+                                    Icons.Rounded.FilterList,
+                                    if (ui.globalFilter.isNotEmpty()) "Saring file (Aktif: ${ui.globalFilter})" else "Saring file (.ekstensi / >MB)",
+                                ) { ops.promptGlobalFilter() }
+                            }
                             ui.lastSearch?.let { last ->
                                 item {
                                     ModalRow(
@@ -507,6 +677,80 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                                 ) { ops.toggleHidden() }
                             }
                             item { ModalRow(Icons.Rounded.PowerSettingsNew, "Keluar aplikasi") { ops.dismissModal(); onFinishApp() } }
+                        }
+                    }
+
+                    ActiveModal.FontSettings -> {
+                        val dc = ui.densityConfig
+                        val curScale = store.textScale ?: 1f
+                        ModalTitle("Ukuran Font & Kepadatan")
+                        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Font daftar file: ${"%.1f".format(dc.rowTextSp)} sp",
+                                    color = t.palette.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { ops.setRowTextSp(dc.rowTextSp - 0.5f) }) { Text("-0.5", color = t.accent) }
+                                TextButton(onClick = { ops.setRowTextSp(dc.rowTextSp + 0.5f) }) { Text("+0.5", color = t.accent) }
+                            }
+                            Slider(
+                                value = dc.rowTextSp,
+                                onValueChange = { ops.setRowTextSp(it) },
+                                valueRange = 8.5f..22f,
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf(10f, 11.5f, 13f, 15.5f, 18f)) { sp ->
+                                    FilterChip(
+                                        selected = abs(dc.rowTextSp - sp) < 0.3f,
+                                        onClick = { ops.setRowTextSp(sp) },
+                                        label = { Text("${sp}sp", fontSize = 11.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = t.accent.copy(0.22f),
+                                            selectedLabelColor = t.accent,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Skala font UI & dialog: ${(curScale * 100).roundToInt()}%",
+                                    color = t.palette.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { store.setCustomTextScale(null) }) {
+                                    Text("Reset", color = t.accent, fontSize = 11.sp)
+                                }
+                            }
+                            Slider(
+                                value = curScale,
+                                onValueChange = { store.setCustomTextScale(it) },
+                                valueRange = 0.80f..1.45f,
+                            )
+
+                            Text("Padding baris: ${dc.rowPaddingDp} dp", color = t.palette.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Slider(
+                                value = dc.rowPaddingDp.toFloat(),
+                                onValueChange = { ops.setRowPaddingDp(it.roundToInt()) },
+                                valueRange = 1f..14f,
+                            )
+
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Mode Padat (MT Style)", color = t.palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                Switch(checked = dc.compactMode, onCheckedChange = { ops.setCompactPreset(it) })
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Tampilkan jumlah item folder", color = t.palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                Switch(checked = dc.showFolderCounts, onCheckedChange = { ops.setShowFolderCounts(it) })
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { ops.dismissModal() }) { Text("Selesai", color = t.accent, fontWeight = FontWeight.Bold) }
                         }
                     }
 
@@ -732,17 +976,72 @@ fun ModalHost(ui: OpsUi, ops: Ops, onFinishApp: () -> Unit) {
                     }
 
                     is ActiveModal.FolderSizes -> {
-                        ModalTitle("Ukuran: ${modal.dir.name}")
-                        LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items(modal.entries) { e ->
-                                val lbl = "${Formatter.formatShortFileSize(ctx, e.bytes)} · ${e.file.name}"
-                                ModalRow(if (e.file.isDirectory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile, lbl) {
-                                    if (e.file.isDirectory) {
-                                        ops.jumpTo(e.file)
-                                        ops.analyzeSizes(e.file)
+                        val total = modal.totalBytes.coerceAtLeast(1L)
+                        ModalTitle("Analisis: ${modal.dir.name.ifEmpty { "/" }}")
+                        Text(
+                            buildString {
+                                append("Total: ${Formatter.formatShortFileSize(ctx, modal.totalBytes)}")
+                                if (modal.calculating) append(" · Menghitung (${modal.doneEntries}/${modal.totalEntries})…")
+                                else append(" · ${modal.entries.size} item")
+                            },
+                            color = t.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (modal.calculating) {
+                            val frac = if (modal.totalEntries > 0) (modal.doneEntries.toFloat() / modal.totalEntries).coerceIn(0f, 1f) else 0f
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                color = t.accent,
+                                trackColor = t.palette.variant.copy(0.45f),
+                            )
+                        }
+                        LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            items(modal.entries, key = { it.file.path }) { e ->
+                                val ratio = (e.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                val pct = (ratio * 100f).roundToInt()
+                                GlassSurface(
+                                    Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    onClick = {
+                                        if (e.file.isDirectory) {
+                                            ops.jumpTo(e.file)
+                                            ops.analyzeSizes(e.file)
+                                        }
+                                    },
+                                ) {
+                                    Box(Modifier.fillMaxWidth()) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth(ratio.coerceAtLeast(0.02f))
+                                                .matchParentSize()
+                                                .background(t.accent.copy(alpha = 0.14f)),
+                                        )
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                if (e.file.isDirectory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
+                                                contentDescription = null,
+                                                tint = t.accent,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(e.file.name, color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                val sub = if (e.file.isDirectory) "${e.files} file · ${e.folders} folder · $pct%" else "$pct%"
+                                                Text(sub, color = t.palette.muted, fontSize = 10.sp)
+                                            }
+                                            Text(Formatter.formatShortFileSize(ctx, e.bytes), color = t.palette.text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
                             }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { ops.dismissModal() }) { Text("Tutup", color = t.accent, fontWeight = FontWeight.Bold) }
                         }
                     }
 

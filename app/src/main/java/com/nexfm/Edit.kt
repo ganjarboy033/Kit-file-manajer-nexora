@@ -132,6 +132,7 @@ class Edit : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        fontSize = getSharedPreferences("set", 0).getInt("edit_font_sp", 13).coerceIn(8, 28)
 
         val path = intent.getStringExtra("path")
         val found = tabs.indexOfFirst { it.file.path == path }
@@ -467,11 +468,30 @@ class Edit : ComponentActivity() {
                             }
                         }
                         EditModal.FontSize -> {
-                            Text("Ukuran Huruf", color = tk.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                            listOf(11, 13, 15, 18).forEach { sz ->
-                                TextButton(onClick = { onDismiss(); fontSize = sz }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("$sz sp", color = tk.palette.text, modifier = Modifier.fillMaxWidth())
+                            Text("Ukuran Huruf Editor (${fontSize} sp)", color = tk.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            androidx.compose.material3.Slider(
+                                value = fontSize.toFloat(),
+                                onValueChange = {
+                                    fontSize = it.toInt().coerceIn(8, 28)
+                                    getSharedPreferences("set", 0).edit().putInt("edit_font_sp", fontSize).apply()
+                                },
+                                valueRange = 8f..28f,
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(10, 12, 14, 17, 21).forEach { sz ->
+                                    TextButton(
+                                        onClick = {
+                                            fontSize = sz
+                                            getSharedPreferences("set", 0).edit().putInt("edit_font_sp", sz).apply()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text("$sz", color = if (fontSize == sz) tk.accent else tk.palette.text, fontWeight = if (fontSize == sz) FontWeight.Bold else FontWeight.Normal)
+                                    }
                                 }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = onDismiss) { Text("Selesai", color = tk.accent, fontWeight = FontWeight.Bold) }
                             }
                         }
                         is EditModal.Stats -> {

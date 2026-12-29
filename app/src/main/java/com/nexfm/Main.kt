@@ -69,7 +69,6 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.East
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.FontDownload
@@ -84,6 +83,7 @@ import androidx.compose.material.icons.rounded.West
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -274,6 +274,7 @@ class Main : ComponentActivity() {
                                 onSetCompactPreset = { ops.setCompactPreset(it) },
                                 onSetRowTextSp = { ops.setRowTextSp(it) },
                                 onSetRowPaddingDp = { ops.setRowPaddingDp(it) },
+                                onSetShowFolderCounts = { ops.setShowFolderCounts(it) },
                                 onBack = { showTheme = false },
                                 modifier = Modifier.weight(1f),
                             )
@@ -312,10 +313,10 @@ class Main : ComponentActivity() {
                         )
                     }
 
-                    ModalHost(ui = ui, ops = ops, onFinishApp = { finish() })
+                    ModalHost(ui = ui, ops = ops, store = store, onFinishApp = { finish() })
 
-                    ui.busyLabel?.let { lbl ->
-                        BusyOverlay(label = lbl, onCancel = { ops.cancelBusy() })
+                    ui.busy?.let { state ->
+                        BusyOverlay(state = state, onCancel = { ops.cancelBusy() })
                     }
                 }
             }
@@ -338,15 +339,14 @@ private fun MainTopBar(
     val t = Nx.tokens
     val active = ui.panes[ui.activePane]
     val pathText = active.zip?.let { "${it.name}/${active.prefix}" } ?: active.dir.path
-    val sideTag = if (ui.activePane == 0) "KIRI" else "KANAN"
 
     GlassSurface(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
         shape = CircleShape,
         strong = true,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onOpenDrawer, modifier = Modifier.testTag("drawer_button")) {
@@ -357,25 +357,16 @@ private fun MainTopBar(
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { ops.openPlaces() }
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "NexFM",
-                        color = t.palette.text,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                    )
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(t.accent.copy(alpha = 0.20f))
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    ) {
-                        Text(sideTag, color = t.accent, fontWeight = FontWeight.Bold, fontSize = 9.sp)
-                    }
-                }
+                Text(
+                    "NexFM",
+                    color = t.palette.text,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     pathText,
                     color = t.palette.muted,
@@ -390,19 +381,16 @@ private fun MainTopBar(
             IconButton(onClick = { ops.showSortMenu() }, modifier = Modifier.testTag("sort_button")) {
                 Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Urutkan", tint = t.palette.text, modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = { ops.promptGlobalFilter() }, modifier = Modifier.testTag("filter_button")) {
-                Icon(
-                    Icons.Rounded.FilterList,
-                    contentDescription = "Saring",
-                    tint = if (ui.globalFilter.isNotEmpty()) t.accent else t.palette.text,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
             IconButton(onClick = onOpenTheme, modifier = Modifier.testTag("theme_button")) {
                 Icon(Icons.Rounded.Palette, contentDescription = "Tema Nexora", tint = t.accent, modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = { ops.showMainMenu() }, modifier = Modifier.testTag("menu_button")) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Menu lainnya", tint = t.palette.text, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Rounded.MoreVert,
+                    contentDescription = "Menu lainnya",
+                    tint = if (ui.globalFilter.isNotEmpty()) t.accent else t.palette.text,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
@@ -527,6 +515,16 @@ private fun PaneCard(
                 }
             }
 
+            if (pane.loading) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = t.accent,
+                    trackColor = Color.Transparent,
+                )
+            } else {
+                Box(Modifier.fillMaxWidth().height(2.dp))
+            }
+
             if (pane.items.isEmpty()) {
                 Box(
                     Modifier.fillMaxSize().clickable { ops.selectPane(pane.index) },
@@ -572,10 +570,13 @@ private fun FileRow(
     val scope = rememberCoroutineScope()
     val thumb = rememberFileThumb(item.file)
     val sdf = remember { SimpleDateFormat("yy-MM-dd HH:mm", Locale.US) }
-    val info = remember(item.time, item.size, item.dir) {
+    val info = remember(item.time, item.size, item.dir, item.childCount) {
         buildString {
             if (item.time > 0) append(sdf.format(Date(item.time)))
-            if (!item.dir) {
+            if (item.dir && item.childCount >= 0) {
+                if (isNotEmpty()) append(" · ")
+                append("${item.childCount} item")
+            } else if (!item.dir) {
                 if (isNotEmpty()) append(" · ")
                 append(Formatter.formatShortFileSize(ctx, maxOf(0L, item.size)))
             }
@@ -613,11 +614,12 @@ private fun FileRow(
     }
 
     val compact = densityConfig.compactMode
-    val iconBoxDp = if (compact) 24.dp else 32.dp
-    val iconInnerDp = if (compact) 14.dp else 18.dp
+    val textScaleFactor = (densityConfig.rowTextSp / 12.5f).coerceIn(0.78f, 1.45f)
+    val iconBoxDp = ((if (compact) 24f else 32f) * textScaleFactor.coerceAtMost(1.25f)).dp
+    val iconInnerDp = ((if (compact) 14f else 18f) * textScaleFactor.coerceAtMost(1.25f)).dp
     val rowSpacing = if (compact) 6.dp else 8.dp
     val titleSp = densityConfig.rowTextSp.sp
-    val metaSp = (densityConfig.rowTextSp - 2.2f).coerceAtLeast(8.5f).sp
+    val metaSp = (densityConfig.rowTextSp - 2.2f).coerceAtLeast(8.0f).sp
     val vPad = densityConfig.rowPaddingDp.dp
 
     Row(

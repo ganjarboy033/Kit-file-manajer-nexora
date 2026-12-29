@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +42,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -52,10 +55,12 @@ class Ops(app: Application) : AndroidViewModel(app) {
         private val SEARCH_EXT = Regex(".*\\.(txt|md|json|xml|yml|yaml|java|kt|js|ts|html|css|py|c|cpp|h|sh|gradle|properties|ini|conf|log|csv)$")
         private val IMG_EXT = Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp|svg|heic|avif)$")
         private val FONT_EXT = Regex(".*\\.(ttf|otf)$")
+        private val ZIP_EXTS = setOf("zip", "jar", "apk", "apks", "apkm", "xapk", "aar", "epub", "docx", "cbz")
 
         fun isZip(name: String): Boolean {
             val s = name.lowercase()
-            return s.endsWith(".zip") || s.endsWith(".jar") || s.endsWith(".apk") || s.endsWith(".zip.mp4")
+            if (s.endsWith(".zip.mp4")) return true
+            return ext(s) in ZIP_EXTS
         }
 
         fun ext(name: String): String {
@@ -94,6 +99,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         var index: List<ZipNode>? = null
         var items: List<FileItem> = emptyList()
         var generation = 0
+        var loading = false
         val sel = LinkedHashSet<String>()
         var anchor: String? = null
         var last = Loc(dir)
@@ -109,6 +115,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
     private val cancelFlag = AtomicBoolean(false)
     private val searchCancelFlag = AtomicBoolean(false)
     private var searchJob: Job? = null
+    private var propJob: Job? = null
+    private var sizeAnalyzeJob: Job? = null
 
     private var activeIdx = 0
     private var hidden = prefs.getBoolean("hidden", false)
@@ -120,6 +128,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         compactMode = prefs.getBoolean("ui_compact", false),
         rowTextSp = prefs.getFloat("ui_text_sp", 12.5f),
         rowPaddingDp = prefs.getInt("ui_row_pad", 7),
+        showFolderCounts = prefs.getBoolean("ui_folder_counts", false),
     )
 
     private val _ui = MutableStateFlow(
@@ -198,6 +207,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissModal() {
+        val cur = _ui.value.modal
+        if (cur is ActiveModal.Properties) propJob?.cancel()
+        if (cur is ActiveModal.FolderSizes) sizeAnalyzeJob?.cancel()
         _ui.update { it.copy(modal = ActiveModal.None) }
     }
 
@@ -216,18 +228,18 @@ class Ops(app: Application) : AndroidViewModel(app) {
         refreshVolumes()
     }
 
-    // ---------- Density / MT Compact Customization ----------
+    // ---------- Density / MT Compact & Custom Font Customization ----------
     fun setCompactPreset(compact: Boolean) {
         densityConfig = if (compact) {
-            UiDensityConfig(compactMode = true, rowTextSp = 11f, rowPaddingDp = 3)
+            densityConfig.copy(compactMode = true, rowTextSp = 11f, rowPaddingDp = 3)
         } else {
-            UiDensityConfig(compactMode = false, rowTextSp = 12.5f, rowPaddingDp = 7)
+            densityConfig.copy(compactMode = false, rowTextSp = 12.5f, rowPaddingDp = 7)
         }
         saveDensity()
     }
 
     fun setRowTextSp(sp: Float) {
-        densityConfig = densityConfig.copy(rowTextSp = sp.coerceIn(9.5f, 17f))
+        densityConfig = densityConfig.copy(rowTextSp = sp.coerceIn(8.5f, 22f))
         saveDensity()
     }
 
@@ -236,11 +248,26 @@ class Ops(app: Application) : AndroidViewModel(app) {
         saveDensity()
     }
 
+    fun setShowFolderCounts(enabled: Boolean) {
+        densityConfig = densityConfig.copy(showFolderCounts = enabled)
+        saveDensity()
+        refresh()
+    }
+
+    fun openFontSettings() {
+        _ui.update { it.copy(modal = ActiveModal.FontSettings) }
+    }
+
+    fun openUniversalReader(file: File, initialTab: Int = 0) {
+        _ui.update { it.copy(modal = ActiveModal.UniversalReader(file, initialTab)) }
+    }
+
     private fun saveDensity() {
         prefs.edit()
             .putBoolean("ui_compact", densityConfig.compactMode)
             .putFloat("ui_text_sp", densityConfig.rowTextSp)
             .putInt("ui_row_pad", densityConfig.rowPaddingDp)
+            .putBoolean("ui_folder_counts", densityConfig.showFolderCounts)
             .apply()
         _ui.update { it.copy(densityConfig = densityConfig) }
     }
@@ -264,6 +291,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             totalText = Formatter.formatShortFileSize(ctx, total),
             canBack = p.back.isNotEmpty(),
             canFwd = p.fwd.isNotEmpty(),
+            loading = p.loading,
         )
     }
 
@@ -293,6 +321,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
         val showHidden = hidden
         val curFilter = globalFilter
         val curSort = sort
+        val showCounts = densityConfig.showFolderCounts
+
+        p.loading = true
+        emit()
 
         viewModelScope.launch(Dispatchers.IO) {
             val out = mutableListOf<FileItem>()
@@ -300,22 +332,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             var err: String? = null
             try {
                 if (zip == null) {
-                    val fs = dir.listFiles()
-                    if (fs != null) {
-                        for (f in fs) {
-                            if (!showHidden && f.name.startsWith(".")) continue
-                            out += FileItem(
-                                name = f.name,
-                                file = f,
-                                dir = f.isDirectory,
-                                size = if (f.isDirectory) 0L else f.length(),
-                                time = f.lastModified(),
-                            )
-                        }
-                    } else {
-                        val safItems = saf.listViaSaf(dir, showHidden)
-                        if (safItems != null) out.addAll(safItems)
-                    }
+                    out.addAll(FastEngine.listDirectoryFast(dir, showHidden, showCounts, saf))
                 } else {
                     // Lazy Open: hanya membaca Central Directory header ZIP tanpa mengekstrak isi
                     if (index == null) {
@@ -383,6 +400,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
             withContext(Dispatchers.Main) {
                 if (gen != p.generation) return@withContext
+                p.loading = false
                 p.index = index
                 p.items = out
                 val keys = out.mapTo(HashSet()) { it.key }
@@ -678,9 +696,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
             n.matches(Regex(Vid.EXT)) -> onOpenVideo?.invoke(f)
             n.matches(Audio.EXT) -> Audio.play(ctx, f)
             n.endsWith(".sh") -> _ui.update { it.copy(modal = ActiveModal.ScriptChoice(f)) }
-            n.matches(IMG_EXT) || n.matches(FONT_EXT) || n.endsWith(".apk") -> onOpenViewer?.invoke(f)
+            n.matches(IMG_EXT) || n.matches(FONT_EXT) || n.endsWith(".apk") || n.endsWith(".pdf") -> onOpenViewer?.invoke(f)
             n.matches(CODE_EXT) -> onOpenEditor?.invoke(f)
-            else -> viewExternal(f)
+            else -> _ui.update { it.copy(modal = ActiveModal.OpenWithChoice(f)) }
         }
     }
 
@@ -1274,16 +1292,27 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
         }
         val ratio = if (totalSize > 0L) (((totalSize - totalComp) * 100.0) / totalSize).coerceAtLeast(0.0) else 0.0
-        val body = buildString {
-            append("Arsip: ${zip.name}\n")
-            append("Entry: ${if (items.size == 1) items[0].entry else "${items.size} dipilih"}\n")
-            append("Berkas: $count item\n")
-            append("Ukuran Asli: ${Formatter.formatShortFileSize(ctx, totalSize)} ($totalSize B)\n")
-            append("Terkompresi: ${Formatter.formatShortFileSize(ctx, totalComp)} ($totalComp B)\n")
-            append("Rasio Hemat: ${"%.1f".format(ratio)}%\n")
-            append("Metode: $methodName")
+        val summary = listOf(
+            "Arsip" to zip.name,
+            "Entry" to if (items.size == 1) items[0].entry else "${items.size} dipilih",
+            "Ukuran Asli" to "${Formatter.formatShortFileSize(ctx, totalSize)} ($totalSize B)",
+            "Terkompresi" to "${Formatter.formatShortFileSize(ctx, totalComp)} ($totalComp B)",
+            "Rasio Hemat" to "${"%.1f".format(ratio)}%",
+            "Metode" to methodName,
+        )
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.Properties(
+                    title = "Detail Arsip",
+                    path = zip.path,
+                    summary = summary,
+                    counting = false,
+                    totalBytes = totalSize,
+                    fileCount = count,
+                    folderCount = items.count { x -> x.dir },
+                ),
+            )
         }
-        _ui.update { it.copy(modal = ActiveModal.Properties("Detail Arsip", body)) }
     }
 
     private fun rewriteZip(zip: File, mapper: (String) -> String?) {
@@ -1379,15 +1408,133 @@ class Ops(app: Application) : AndroidViewModel(app) {
             return
         }
         val target = dstPane.dir
-        runJob(if (move) "Memindahkan" else "Menyalin") {
+        val actionTitle = if (move) "Memindahkan" else "Menyalin"
+        runJob(actionTitle) {
+            val pendingCopy = mutableListOf<Pair<File, File>>()
+            val fastMoved = mutableListOf<File>()
             for (src in files) {
-                if (cancelFlag.get()) break
+                if (cancelFlag.get()) throw IOException("Dibatalkan")
                 if (move && target == src.parentFile) continue
                 if (src.isDirectory && inside(target, src)) throw IOException("Tidak bisa ke dalam folder itu sendiri")
                 val out = unique(File(target, src.name))
-                if (move && src.renameTo(out)) continue
-                copyRecursive(src, out)
-                if (move) removeRecursive(src)
+                if (move && src.renameTo(out)) {
+                    fastMoved += src
+                    continue
+                }
+                pendingCopy += src to out
+            }
+            if (pendingCopy.isEmpty()) return@runJob
+
+            val dirsToCreate = ArrayList<File>()
+            val copyTasks = ArrayList<FastEngine.CopyTask>()
+            val scanBytes = AtomicLong(0L)
+            val scanFolders = AtomicInteger(0)
+            val scanFiles = AtomicInteger(0)
+            var lastScanTick = 0L
+
+            for ((src, dst) in pendingCopy) {
+                FastEngine.collectCopyPlan(
+                    src = src,
+                    dst = dst,
+                    saf = saf,
+                    cancelFlag = cancelFlag,
+                    dirsOut = dirsToCreate,
+                    filesOut = copyTasks,
+                    onCounted = { fc, dc, bytes ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastScanTick >= 100L) {
+                            lastScanTick = now
+                            updateBusy(
+                                BusyState(
+                                    title = "$actionTitle (menghitung…)",
+                                    currentItem = src.name,
+                                    totalBytes = bytes,
+                                    totalItems = fc,
+                                    countingPhase = true,
+                                    scannedFolders = dc,
+                                    scannedFiles = fc,
+                                ),
+                            )
+                        }
+                    },
+                    bytesAcc = scanBytes,
+                    foldersAcc = scanFolders,
+                    filesAcc = scanFiles,
+                )
+            }
+
+            for (d in dirsToCreate) {
+                if (cancelFlag.get()) throw IOException("Dibatalkan")
+                if (!(saf.mkdir(d) || d.isDirectory)) throw IOException("Tidak bisa membuat ${d.name}")
+            }
+
+            val totalBytes = scanBytes.get()
+            val totalItems = copyTasks.size
+            val doneBytes = AtomicLong(0L)
+            val doneItems = AtomicInteger(0)
+            val currentName = java.util.concurrent.atomic.AtomicReference("")
+            val startMs = System.currentTimeMillis()
+
+            updateBusy(
+                BusyState(
+                    title = actionTitle,
+                    currentItem = copyTasks.firstOrNull()?.src?.name ?: "",
+                    doneBytes = 0L,
+                    totalBytes = totalBytes,
+                    doneItems = 0,
+                    totalItems = totalItems,
+                ),
+            )
+
+            coroutineScope {
+                val q = Channel<FastEngine.CopyTask>(Channel.UNLIMITED)
+                copyTasks.forEach { q.trySend(it) }
+                q.close()
+
+                val ticker = launch(Dispatchers.Main) {
+                    while (isActive && !cancelFlag.get() && doneItems.get() < totalItems) {
+                        val db = doneBytes.get()
+                        val elapsedMs = maxOf(1L, System.currentTimeMillis() - startMs)
+                        val speed = (db * 1000L) / elapsedMs
+                        val eta = if (speed > 0L && totalBytes > db) (totalBytes - db) / speed else -1L
+                        updateBusy(
+                            BusyState(
+                                title = actionTitle,
+                                currentItem = currentName.get(),
+                                doneBytes = db,
+                                totalBytes = totalBytes,
+                                doneItems = doneItems.get(),
+                                totalItems = totalItems,
+                                speedBps = speed,
+                                etaSeconds = eta,
+                            ),
+                        )
+                        delay(110L)
+                    }
+                }
+
+                val workers = List(3.coerceAtMost(maxOf(1, totalItems))) {
+                    launch(Dispatchers.IO) {
+                        for (task in q) {
+                            if (cancelFlag.get()) break
+                            currentName.set(task.src.name)
+                            FastEngine.copySingleFileFast(task.src, task.dst, saf, cancelFlag) { delta ->
+                                doneBytes.addAndGet(delta)
+                            }
+                            doneItems.incrementAndGet()
+                        }
+                    }
+                }
+                workers.forEach { it.join() }
+                ticker.cancel()
+            }
+
+            if (cancelFlag.get()) throw IOException("Dibatalkan")
+            if (move) {
+                for ((src, _) in pendingCopy) {
+                    if (cancelFlag.get()) break
+                    removeRecursive(src)
+                }
             }
         }
     }
@@ -1452,11 +1599,45 @@ class Ops(app: Application) : AndroidViewModel(app) {
         clearSelection(paneIdx)
         runJob("Mengompres") {
             for (s in files) if (s.isDirectory && inside(target, s)) throw IOException("Pilih tujuan di luar folder ini")
+            val stats = FastEngine.measureParallel(files, cancelFlag) { st ->
+                updateBusy(
+                    BusyState(
+                        title = "Menghitung isi kompresi…",
+                        countingPhase = true,
+                        totalBytes = st.bytes,
+                        scannedFiles = st.files,
+                        scannedFolders = st.folders,
+                    ),
+                )
+            }
             val out = unique(File(target, (if (files.size == 1) files[0].name else "arsip") + ".zip"))
             var done = false
+            val doneBytes = AtomicLong(0L)
+            val doneItems = AtomicInteger(0)
+            val startMs = System.currentTimeMillis()
             try {
-                ZipOutputStream(BufferedOutputStream(saf.openOutput(out))).use { z ->
-                    for (s in files) addToZip(z, s, s.name)
+                ZipOutputStream(BufferedOutputStream(saf.openOutput(out), 262144)).use { z ->
+                    for (s in files) {
+                        addToZipWithProgress(z, s, s.name) { name, delta, fileDone ->
+                            val db = doneBytes.addAndGet(delta)
+                            val di = if (fileDone) doneItems.incrementAndGet() else doneItems.get()
+                            val elapsed = maxOf(1L, System.currentTimeMillis() - startMs)
+                            val speed = (db * 1000L) / elapsed
+                            val eta = if (speed > 0L && stats.bytes > db) (stats.bytes - db) / speed else -1L
+                            updateBusy(
+                                BusyState(
+                                    title = "Mengompres ke ZIP",
+                                    currentItem = name,
+                                    doneBytes = db,
+                                    totalBytes = stats.bytes,
+                                    doneItems = di,
+                                    totalItems = stats.files,
+                                    speedBps = speed,
+                                    etaSeconds = eta,
+                                ),
+                            )
+                        }
+                    }
                     done = true
                 }
             } finally {
@@ -1486,32 +1667,102 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun computeProperties(paneIdx: Int, files: List<File>) {
         dismissModal()
         clearSelection(paneIdx)
-        runJob("Menghitung") {
-            val sb = StringBuilder()
-            val f = files[0]
-            if (files.size > 1 || f.isDirectory) {
-                var total = 0L
-                for (x in files) total += calcSize(x)
-                sb.append("${files.size} item\nTotal $total byte\n${f.parent}")
+        propJob?.cancel()
+        cancelFlag.set(false)
+        val first = files[0]
+        val isSingleFile = files.size == 1 && !first.isDirectory
+        val sdf = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm:ss", java.util.Locale.getDefault())
+        val baseSummary = buildList {
+            if (isSingleFile) {
+                add("Nama" to first.name)
+                add("Jenis" to FastEngine.readFileMagicAndType(first))
+                add("Izin" to FastEngine.formatPerms(first))
+                add("Diubah" to sdf.format(java.util.Date(first.lastModified())))
             } else {
-                sb.append("${f.path}\n${f.length()} byte\n${java.util.Date(f.lastModified())}")
-                for (algo in listOf("MD5", "SHA-256")) {
-                    val md = MessageDigest.getInstance(algo)
-                    saf.openInput(f).use { inp ->
-                        val buf = ByteArray(65536)
-                        while (true) {
+                add("Dipilih" to if (files.size == 1) first.name else "${files.size} item")
+                if (files.size == 1) {
+                    add("Izin" to FastEngine.formatPerms(first))
+                    add("Diubah" to sdf.format(java.util.Date(first.lastModified())))
+                }
+                add("Induk" to (first.parent ?: "/"))
+            }
+        }
+
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.Properties(
+                    title = if (isSingleFile) first.name else "Properti (${files.size} item)",
+                    path = if (files.size == 1) first.path else (first.parent ?: "/"),
+                    summary = baseSummary,
+                    counting = true,
+                    totalBytes = if (isSingleFile) maxOf(0L, first.length()) else 0L,
+                    fileCount = if (isSingleFile) 1 else 0,
+                    folderCount = 0,
+                ),
+            )
+        }
+
+        propJob = viewModelScope.launch(Dispatchers.IO) {
+            if (isSingleFile) {
+                val crc = CRC32()
+                val md5 = MessageDigest.getInstance("MD5")
+                val sha1 = MessageDigest.getInstance("SHA-1")
+                val sha256 = MessageDigest.getInstance("SHA-256")
+                runCatching {
+                    saf.openInput(first).use { inp ->
+                        val buf = ByteArray(262144)
+                        while (isActive) {
                             val n = inp.read(buf)
                             if (n <= 0) break
-                            if (cancelFlag.get()) throw IOException("Dibatalkan")
-                            md.update(buf, 0, n)
+                            crc.update(buf, 0, n)
+                            md5.update(buf, 0, n)
+                            sha1.update(buf, 0, n)
+                            sha256.update(buf, 0, n)
                         }
                     }
-                    sb.append("\n\n$algo: ")
-                    for (b in md.digest()) sb.append(String.format("%02x", b.toInt() and 255))
                 }
-            }
-            withContext(Dispatchers.Main) {
-                _ui.update { it.copy(modal = ActiveModal.Properties("Properti", sb.toString())) }
+                fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
+                val hashes = listOf(
+                    "CRC32" to "%08x".format(crc.value),
+                    "MD5" to hex(md5.digest()),
+                    "SHA-1" to hex(sha1.digest()),
+                    "SHA-256" to hex(sha256.digest()),
+                )
+                withContext(Dispatchers.Main) {
+                    _ui.update { st ->
+                        val cur = st.modal as? ActiveModal.Properties ?: return@update st
+                        st.copy(modal = cur.copy(hashes = hashes, counting = false))
+                    }
+                }
+            } else {
+                val finalStats = runCatching {
+                    FastEngine.measureParallel(files, cancelFlag) { st ->
+                        _ui.update { uiSt ->
+                            val cur = uiSt.modal as? ActiveModal.Properties ?: return@update uiSt
+                            uiSt.copy(
+                                modal = cur.copy(
+                                    totalBytes = st.bytes,
+                                    fileCount = st.files,
+                                    folderCount = st.folders,
+                                    counting = true,
+                                ),
+                            )
+                        }
+                    }
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    _ui.update { st ->
+                        val cur = st.modal as? ActiveModal.Properties ?: return@update st
+                        st.copy(
+                            modal = cur.copy(
+                                totalBytes = finalStats?.bytes ?: cur.totalBytes,
+                                fileCount = finalStats?.files ?: cur.fileCount,
+                                folderCount = finalStats?.folders ?: cur.folderCount,
+                                counting = false,
+                            ),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1563,12 +1814,41 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun erasePermanent(files: List<File>) {
         dismissModal()
         runJob("Menghapus") {
-            var fail = 0
-            for (f in files) {
-                if (cancelFlag.get()) break
-                if (!removeRecursive(f)) fail++
+            val fail = AtomicInteger(0)
+            val done = AtomicInteger(0)
+            val total = files.size
+            coroutineScope {
+                val q = Channel<File>(Channel.UNLIMITED)
+                files.forEach { q.trySend(it) }
+                q.close()
+                val workers = List(3.coerceAtMost(maxOf(1, total))) {
+                    launch(Dispatchers.IO) {
+                        for (f in q) {
+                            if (cancelFlag.get()) break
+                            updateBusy(
+                                BusyState(
+                                    title = "Menghapus permanen",
+                                    currentItem = f.name,
+                                    doneItems = done.get(),
+                                    totalItems = total,
+                                ),
+                            )
+                            if (!removeRecursive(f)) fail.incrementAndGet()
+                            val d = done.incrementAndGet()
+                            updateBusy(
+                                BusyState(
+                                    title = "Menghapus permanen",
+                                    currentItem = f.name,
+                                    doneItems = d,
+                                    totalItems = total,
+                                ),
+                            )
+                        }
+                    }
+                }
+                workers.forEach { it.join() }
             }
-            if (fail > 0) throw IOException("$fail item gagal dihapus")
+            if (fail.get() > 0) throw IOException("${fail.get()} item gagal dihapus")
         }
     }
 
@@ -1674,12 +1954,57 @@ class Ops(app: Application) : AndroidViewModel(app) {
             toast("Keluar dari ZIP dulu")
             return
         }
-        dismissModal()
-        runJob("Menghitung ukuran") {
-            val fs = dir.listFiles() ?: throw IOException("Tidak bisa membaca folder")
-            val entries = fs.map { SizeEntry(it, calcSize(it)) }.sortedByDescending { it.bytes }
+        sizeAnalyzeJob?.cancel()
+        cancelFlag.set(false)
+        val children = dir.listFiles()?.toList()
+        if (children == null) {
+            toast("Tidak bisa membaca folder")
+            return
+        }
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.FolderSizes(
+                    dir = dir,
+                    entries = emptyList(),
+                    totalBytes = 0L,
+                    calculating = true,
+                    doneEntries = 0,
+                    totalEntries = children.size,
+                ),
+            )
+        }
+        sizeAnalyzeJob = viewModelScope.launch(Dispatchers.IO) {
+            val entries = runCatching {
+                FastEngine.analyzeEntriesParallel(children, cancelFlag) { partial, done, total ->
+                    val sum = partial.sumOf { it.bytes }
+                    _ui.update { st ->
+                        val cur = st.modal as? ActiveModal.FolderSizes ?: return@update st
+                        st.copy(
+                            modal = cur.copy(
+                                entries = partial,
+                                totalBytes = sum,
+                                calculating = true,
+                                doneEntries = done,
+                                totalEntries = total,
+                            ),
+                        )
+                    }
+                }
+            }.getOrElse { emptyList() }
+            val sum = entries.sumOf { it.bytes }
             withContext(Dispatchers.Main) {
-                _ui.update { it.copy(modal = ActiveModal.FolderSizes(dir, entries)) }
+                _ui.update { st ->
+                    val cur = st.modal as? ActiveModal.FolderSizes ?: return@update st
+                    st.copy(
+                        modal = cur.copy(
+                            entries = entries,
+                            totalBytes = sum,
+                            calculating = false,
+                            doneEntries = entries.size,
+                            totalEntries = children.size,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -1750,9 +2075,13 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Job & Stream Helpers ----------
+    private fun updateBusy(state: BusyState) {
+        _ui.update { if (it.busy != null) it.copy(busy = state) else it }
+    }
+
     private fun runJob(label: String, block: suspend () -> Unit) {
         cancelFlag.set(false)
-        _ui.update { it.copy(busyLabel = "$label…") }
+        _ui.update { it.copy(busy = BusyState(title = label)) }
         viewModelScope.launch(Dispatchers.IO) {
             var error: String? = null
             try {
@@ -1761,7 +2090,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 error = if (cancelFlag.get()) "Dibatalkan" else e.message ?: "Gagal"
             }
             withContext(Dispatchers.Main) {
-                _ui.update { it.copy(busyLabel = null) }
+                _ui.update { it.copy(busy = null) }
                 if (error != null) toast(error)
                 refresh()
             }
@@ -1769,21 +2098,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     private fun writeStream(inp: InputStream, out: File) {
-        var done = false
-        try {
-            saf.openOutput(out).use { os ->
-                val buf = ByteArray(65536)
-                while (true) {
-                    val n = inp.read(buf)
-                    if (n <= 0) break
-                    if (cancelFlag.get()) throw IOException("Dibatalkan")
-                    os.write(buf, 0, n)
-                }
-                done = true
-            }
-        } finally {
-            if (!done) saf.delete(out)
-        }
+        FastEngine.copyStreamFast(inp, out, saf, cancelFlag)
     }
 
     private fun removeRecursive(f: File): Boolean {
@@ -1796,68 +2111,86 @@ class Ops(app: Application) : AndroidViewModel(app) {
         return saf.delete(f)
     }
 
-    private fun copyRecursive(src: File, out: File) {
-        if (src.isDirectory) {
-            val fs = src.listFiles()
-            if (!(saf.mkdir(out) || out.isDirectory)) throw IOException("Tidak bisa membuat ${out.name}")
-            if (fs != null) {
-                for (f in fs) copyRecursive(f, File(out, f.name))
-            } else {
-                val safItems = saf.listViaSaf(src, true) ?: throw IOException("Tidak bisa membaca ${src.name}")
-                for (item in safItems) {
-                    val child = item.file ?: continue
-                    copyRecursive(child, File(out, child.name))
-                }
-            }
-        } else {
-            saf.openInput(src).use { inp -> writeStream(inp, out) }
-        }
-    }
-
-    private fun calcSize(f: File): Long {
-        if (cancelFlag.get()) throw IOException("Dibatalkan")
-        if (!f.isDirectory) return f.length()
-        var t = 0L
-        val fs = if (f.absolutePath == canonical(f)) f.listFiles() else null
-        if (fs != null) for (c in fs) t += calcSize(c)
-        return t
-    }
-
     private fun extractZip(zip: File, base: String, out: File) {
         ZipFile(zip).use { z ->
             val single = base.isNotEmpty() && !base.endsWith("/")
-            for (e in Collections.list(z.entries())) {
+            val list = Collections.list(z.entries()).filter { e ->
+                if (single) e.name == base else e.name.startsWith(base)
+            }
+            val totalBytes = list.sumOf { maxOf(0L, it.size) }
+            val totalItems = list.count { !it.isDirectory }.coerceAtLeast(1)
+            val doneBytes = AtomicLong(0L)
+            var doneItems = 0
+            val startMs = System.currentTimeMillis()
+            var lastUiMs = 0L
+
+            for (e in list) {
                 if (cancelFlag.get()) throw IOException("Dibatalkan")
                 val n = e.name
-                if (if (single) n != base else !n.startsWith(base)) continue
                 val f = if (single) out else File(out, n.substring(base.length))
                 if (!single && !inside(f, out)) throw IOException("ZIP berbahaya: path keluar folder")
-                if (e.isDirectory) saf.mkdir(f)
-                else {
+                if (e.isDirectory) {
+                    saf.mkdir(f)
+                } else {
                     f.parentFile?.let { if (!it.exists()) saf.mkdir(it) }
-                    z.getInputStream(e).use { inp -> writeStream(inp, f) }
+                    z.getInputStream(e).use { inp ->
+                        FastEngine.copyStreamFast(inp, f, saf, cancelFlag) { delta ->
+                            val db = doneBytes.addAndGet(delta)
+                            val now = System.currentTimeMillis()
+                            if (now - lastUiMs >= 100L) {
+                                lastUiMs = now
+                                val elapsed = maxOf(1L, now - startMs)
+                                val speed = (db * 1000L) / elapsed
+                                val eta = if (speed > 0L && totalBytes > db) (totalBytes - db) / speed else -1L
+                                updateBusy(
+                                    BusyState(
+                                        title = "Mengekstrak arsip",
+                                        currentItem = f.name,
+                                        doneBytes = db,
+                                        totalBytes = totalBytes,
+                                        doneItems = doneItems,
+                                        totalItems = totalItems,
+                                        speedBps = speed,
+                                        etaSeconds = eta,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    doneItems++
                 }
             }
         }
     }
 
     private fun addToZip(z: ZipOutputStream, f: File, name: String) {
+        addToZipWithProgress(z, f, name) { _, _, _ -> }
+    }
+
+    private fun addToZipWithProgress(
+        z: ZipOutputStream,
+        f: File,
+        name: String,
+        onChunk: (name: String, deltaBytes: Long, fileDone: Boolean) -> Unit,
+    ) {
         if (cancelFlag.get()) throw IOException("Dibatalkan")
         if (f.isDirectory) {
             val fs = f.listFiles() ?: throw IOException("Tidak bisa membaca $name")
             z.putNextEntry(ZipEntry("$name/"))
-            for (c in fs) addToZip(z, c, "$name/${c.name}")
+            for (c in fs) addToZipWithProgress(z, c, "$name/${c.name}", onChunk)
         } else {
             z.putNextEntry(ZipEntry(name))
             saf.openInput(f).use { inp ->
-                val buf = ByteArray(65536)
+                val buf = ByteArray(262144)
                 while (true) {
                     val n = inp.read(buf)
                     if (n <= 0) break
                     if (cancelFlag.get()) throw IOException("Dibatalkan")
                     z.write(buf, 0, n)
+                    onChunk(f.name, n.toLong(), false)
                 }
             }
+            onChunk(f.name, 0L, true)
         }
     }
 }

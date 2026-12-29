@@ -77,6 +77,7 @@ fun ThemeScreen(
     onSetCompactPreset: (Boolean) -> Unit = {},
     onSetRowTextSp: (Float) -> Unit = {},
     onSetRowPaddingDp: (Int) -> Unit = {},
+    onSetShowFolderCounts: (Boolean) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -171,7 +172,7 @@ fun ThemeScreen(
             }
         }
 
-        item { SectionHead("Kepadatan Daftar Berkas (MT Style)") }
+        item { SectionHead("Ukuran Font & Kepadatan (Custom)") }
         item {
             GlassSurface(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -191,18 +192,66 @@ fun ThemeScreen(
                             }
                         }
                     }
-                    Text("Ukuran teks daftar: ${"%.1f".format(densityConfig.rowTextSp)} sp", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Ukuran font daftar: ${"%.1f".format(densityConfig.rowTextSp)} sp",
+                            color = t.palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PresetChip("-", false) { onSetRowTextSp(densityConfig.rowTextSp - 0.5f) }
+                            PresetChip("+", false) { onSetRowTextSp(densityConfig.rowTextSp + 0.5f) }
+                        }
+                    }
                     Slider(
                         value = densityConfig.rowTextSp,
                         onValueChange = onSetRowTextSp,
-                        valueRange = 9.5f..16f,
+                        valueRange = 8.5f..22f,
                     )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(10f to "10 sp", 11.5f to "11.5 sp", 13f to "13 sp", 15.5f to "15.5 sp", 18f to "18 sp")) { (spVal, lbl) ->
+                            PresetChip(lbl, kotlin.math.abs(densityConfig.rowTextSp - spVal) < 0.3f) {
+                                onSetRowTextSp(spVal)
+                            }
+                        }
+                    }
+
+                    val curScale = store.textScale ?: 1f
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Skala font UI & dialog: ${(curScale * 100).roundToInt()}%",
+                            color = t.palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PresetChip("100%", store.textScale == null || kotlin.math.abs(curScale - 1f) < 0.02f) {
+                            store.setCustomTextScale(null)
+                        }
+                    }
+                    Slider(
+                        value = curScale,
+                        onValueChange = { store.setCustomTextScale(it) },
+                        valueRange = 0.80f..1.45f,
+                    )
+
                     Text("Padding baris: ${densityConfig.rowPaddingDp} dp", color = t.palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Slider(
                         value = densityConfig.rowPaddingDp.toFloat(),
                         onValueChange = { onSetRowPaddingDp(it.roundToInt()) },
                         valueRange = 1f..14f,
                     )
+
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Hitung isi folder di daftar", color = t.palette.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text("Menampilkan jumlah item di dalam tiap folder", color = t.palette.muted, fontSize = 10.sp)
+                        }
+                        Switch(checked = densityConfig.showFolderCounts, onCheckedChange = onSetShowFolderCounts)
+                    }
                 }
             }
         }

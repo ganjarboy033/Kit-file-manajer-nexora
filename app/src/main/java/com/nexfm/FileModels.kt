@@ -10,6 +10,7 @@ data class FileItem(
     val size: Long = 0L,
     val time: Long = 0L,
     val compressedSize: Long = -1L,
+    val childCount: Int = -1,
 ) {
     val key: String
         get() = if (entry.isNotEmpty() && file != null) "${file.path}::$entry" else file?.path ?: entry
@@ -46,6 +47,7 @@ data class PaneUi(
     val totalText: String,
     val canBack: Boolean,
     val canFwd: Boolean,
+    val loading: Boolean = false,
 )
 
 enum class SearchScope(val label: String) {
@@ -74,10 +76,25 @@ data class UiDensityConfig(
     val compactMode: Boolean = false,
     val rowTextSp: Float = 12.5f,
     val rowPaddingDp: Int = 7,
+    val showFolderCounts: Boolean = false,
+)
+
+data class BusyState(
+    val title: String,
+    val currentItem: String = "",
+    val doneBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val doneItems: Int = 0,
+    val totalItems: Int = 0,
+    val speedBps: Long = 0L,
+    val etaSeconds: Long = -1L,
+    val countingPhase: Boolean = false,
+    val scannedFolders: Int = 0,
+    val scannedFiles: Int = 0,
 )
 
 data class TrashEntry(val slot: File, val data: File, val origin: String)
-data class SizeEntry(val file: File, val bytes: Long)
+data class SizeEntry(val file: File, val bytes: Long, val files: Int = 0, val folders: Int = 0)
 data class JunkEntry(val file: File, val reason: String)
 
 sealed interface ActiveModal {
@@ -86,6 +103,7 @@ sealed interface ActiveModal {
     data class ApkChoice(val paneIdx: Int, val file: File) : ActiveModal
     data class ScriptChoice(val file: File) : ActiveModal
     data class OpenWithChoice(val file: File) : ActiveModal
+    data class UniversalReader(val file: File, val initialTab: Int = 0) : ActiveModal
     data class CreateMenu(val dir: File) : ActiveModal
     data class InputPrompt(
         val title: String,
@@ -95,10 +113,20 @@ sealed interface ActiveModal {
         val onOk: (String) -> Unit,
     ) : ActiveModal
     data class MultiRename(val files: List<File>) : ActiveModal
-    data class Properties(val title: String, val body: String) : ActiveModal
+    data class Properties(
+        val title: String,
+        val path: String,
+        val summary: List<Pair<String, String>>,
+        val hashes: List<Pair<String, String>> = emptyList(),
+        val counting: Boolean = false,
+        val totalBytes: Long = 0L,
+        val fileCount: Int = 0,
+        val folderCount: Int = 0,
+    ) : ActiveModal
     data object SortMenu : ActiveModal
     data object MainMenu : ActiveModal
     data object ToolsMenu : ActiveModal
+    data object FontSettings : ActiveModal
     data class TrashDialog(val entries: List<TrashEntry>) : ActiveModal
     data class RecentDialog(val paths: List<String>) : ActiveModal
     data class SearchPrompt(
@@ -116,7 +144,14 @@ sealed interface ActiveModal {
         val scannedDirs: Int = 0,
         val isFullscreen: Boolean = false,
     ) : ActiveModal
-    data class FolderSizes(val dir: File, val entries: List<SizeEntry>) : ActiveModal
+    data class FolderSizes(
+        val dir: File,
+        val entries: List<SizeEntry>,
+        val totalBytes: Long = 0L,
+        val calculating: Boolean = false,
+        val doneEntries: Int = 0,
+        val totalEntries: Int = 0,
+    ) : ActiveModal
     data class JunkResults(val root: File, val entries: List<JunkEntry>) : ActiveModal
     data class PlacesDialog(val volumes: List<String>, val bookmarks: List<String>) : ActiveModal
     data class DeleteDialog(val files: List<File>, val inBin: Boolean) : ActiveModal
@@ -134,7 +169,7 @@ data class OpsUi(
     val hidden: Boolean = false,
     val sort: Int = 0,
     val globalFilter: String = "",
-    val busyLabel: String? = null,
+    val busy: BusyState? = null,
     val modal: ActiveModal = ActiveModal.None,
     val toast: String? = null,
     val hasPermission: Boolean = true,
