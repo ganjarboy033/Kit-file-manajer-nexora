@@ -77,4 +77,8 @@ interface ThemeSettings {
     val openResultsInTab: Boolean get() = true
     val fastEngineParallel: Boolean get() = true
     val archivePreviewEnabled: Boolean get() = true
+    /** Checkbox "Samakan dengan Wallpaper" — sinkronkan latar belakang dengan wallpaper aktif. */
+    val syncWithWallpaper: Boolean get() = false
+    /** Tooltip tekan-lama (long-press) tunggal & ganda untuk tombol fitur. */
+    val tooltipsEnabled: Boolean get() = true
 }

@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pitch Black Background -->
+    <path
+        android:fillColor="#050807"
+        android:pathData="M0,0h108v108h-108z"/>
+    <!-- Neon Emerald Hexagon -->
+    <path
+        android:fillColor="#0D1F17"
+        android:strokeColor="#10B981"
+        android:strokeWidth="3"
+        android:pathData="M54,16 L88,34 L88,74 L54,92 L20,74 L20,34 Z"/>
+    <!-- Neon GZ Glyph -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M38,40h32v8h-22v12h18v-4h-8v-6h16v18h-26z"/>
+    <path
+        android:fillColor="#059669"
+        android:pathData="M60,68h12v4h-12z"/>
+</vector>

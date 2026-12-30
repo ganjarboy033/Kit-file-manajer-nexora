@@ -103,6 +103,8 @@ class NxThemeStore(context: Context) : ThemeSettings {
     override var openResultsInTab: Boolean by mutableStateOf(sp.getBoolean("v3_results_tab", true)); private set
     override var fastEngineParallel: Boolean by mutableStateOf(sp.getBoolean("v3_fast_engine", true)); private set
     override var archivePreviewEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_arc_preview", true)); private set
+    override var syncWithWallpaper: Boolean by mutableStateOf(sp.getBoolean("v3_sync_wallpaper", false)); private set
+    override var tooltipsEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_tooltips", true)); private set
 
     // ------------------------------------------------------------------ perintah
     fun run(command: String): NxRunResult {
@@ -311,6 +313,8 @@ class NxThemeStore(context: Context) : ThemeSettings {
         openResultsInTab = sp.getBoolean("v3_results_tab", true)
         fastEngineParallel = sp.getBoolean("v3_fast_engine", true)
         archivePreviewEnabled = sp.getBoolean("v3_arc_preview", true)
+        syncWithWallpaper = sp.getBoolean("v3_sync_wallpaper", false)
+        tooltipsEnabled = sp.getBoolean("v3_tooltips", true)
         SkinManager.clearIconCache()
         refreshSkins()
     }
@@ -373,6 +377,8 @@ class NxThemeStore(context: Context) : ThemeSettings {
             "results_tab" -> openResultsInTab = value as Boolean
             "fast_engine" -> fastEngineParallel = value as Boolean
             "arc_preview" -> archivePreviewEnabled = value as Boolean
+            "sync_wallpaper" -> syncWithWallpaper = value as Boolean
+            "tooltips" -> tooltipsEnabled = value as Boolean
         }
         save()
     }
@@ -418,6 +424,8 @@ class NxThemeStore(context: Context) : ThemeSettings {
             putBoolean("v3_results_tab", openResultsInTab)
             putBoolean("v3_fast_engine", fastEngineParallel)
             putBoolean("v3_arc_preview", archivePreviewEnabled)
+            putBoolean("v3_sync_wallpaper", syncWithWallpaper)
+            putBoolean("v3_tooltips", tooltipsEnabled)
         }.apply()
     }
 

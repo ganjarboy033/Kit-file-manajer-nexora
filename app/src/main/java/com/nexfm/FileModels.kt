@@ -223,6 +223,10 @@ sealed interface ActiveModal {
     data class ArchiveTestReport(val report: TestReport) : ActiveModal
     data class ArchivePasswordPrompt(val paneIdx: Int, val archive: File, val errorHint: String? = null) : ActiveModal
     data class ArchivePreview(val title: String, val bytes: ByteArray, val isImage: Boolean) : ActiveModal
+    data object About : ActiveModal
+    data object IconSwitcher : ActiveModal
+    data class AxmlViewer(val file: File) : ActiveModal
+    data class VideoStabilizer(val file: File) : ActiveModal
 }
 
 data class OpsUi(

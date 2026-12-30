@@ -274,7 +274,16 @@ class Main : ComponentActivity() {
                 }
 
                 val compactTokens = remember(ui.featureSettings) { CompactUiTokens.from(ui.featureSettings) }
-                CompositionLocalProvider(LocalCompactUi provides compactTokens) {
+                val tooltipState = remember { GzTooltipState() }
+                LaunchedEffect(store.tooltipsEnabled) {
+                    tooltipState.isEnabled = store.tooltipsEnabled
+                    if (!store.tooltipsEnabled) tooltipState.dismiss()
+                }
+                CompositionLocalProvider(
+                    LocalCompactUi provides compactTokens,
+                    LocalGzTooltipState provides tooltipState,
+                ) {
+                GzTooltipHost(tooltipState) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     NexoraBackground()
 
@@ -607,6 +616,7 @@ class Main : ComponentActivity() {
                     )
                 }
                 }
+                }
             }
         }
     }
@@ -630,6 +640,7 @@ private fun MainTopBar(
     onOpenTheme: () -> Unit,
 ) {
     val t = Nx.tokens
+    val tooltipState = LocalGzTooltipState.current
     val scope = rememberCoroutineScope()
     val active = ui.panes[ui.activePane]
     val pathText = when {
@@ -722,7 +733,16 @@ private fun MainTopBar(
             Modifier.fillMaxWidth().padding(horizontal = if (superCompactBar) 0.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onOpenDrawer, modifier = Modifier.testTag("drawer_button")) {
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier
+                    .testTag("drawer_button")
+                    .gzTooltip(
+                        title = "Drawer Penyimpanan & Menu",
+                        description = "Buka daftar penyimpanan internal, SD Card, OTG, bookmark, ganti ikon, dan pengaturan GZ Manager.",
+                        tooltipState = tooltipState,
+                    ),
+            ) {
                 Icon(Icons.Rounded.Menu, contentDescription = "Drawer lokal", tint = t.palette.text, modifier = Modifier.size(iconSize))
             }
             if (inlineHeader) {
@@ -736,7 +756,7 @@ private fun MainTopBar(
                     horizontalArrangement = Arrangement.spacedBy(if (superCompactBar) 4.dp else 6.dp),
                 ) {
                     Text(
-                        "NexFM",
+                        "GZ Manager",
                         color = t.palette.text,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = if (superCompactBar) 10.5.sp else 12.sp,
@@ -770,7 +790,7 @@ private fun MainTopBar(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            "NexFM",
+                            "GZ Manager",
                             color = t.palette.text,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.sp,
@@ -808,14 +828,41 @@ private fun MainTopBar(
                     },
                 )
             }
-            IconButton(onClick = { ops.promptSearch() }, modifier = Modifier.testTag("search_button")) {
+            IconButton(
+                onClick = { ops.promptSearch() },
+                modifier = Modifier
+                    .testTag("search_button")
+                    .gzTooltip(
+                        title = "Cari Berkas",
+                        description = "Cari berkas dan folder di direktori aktif atau seluruh subfolder.",
+                        tooltipState = tooltipState,
+                    ),
+            ) {
                 Icon(Icons.Rounded.Search, contentDescription = "Cari", tint = t.palette.text, modifier = Modifier.size(iconSize))
             }
-            IconButton(onClick = { ops.showSortMenu() }, modifier = Modifier.testTag("sort_button")) {
+            IconButton(
+                onClick = { ops.showSortMenu() },
+                modifier = Modifier
+                    .testTag("sort_button")
+                    .gzTooltip(
+                        title = "Urutkan Daftar",
+                        description = "Urutkan isi panel berdasarkan nama, ukuran, tanggal, atau tipe berkas.",
+                        tooltipState = tooltipState,
+                    ),
+            ) {
                 Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Urutkan", tint = t.palette.text, modifier = Modifier.size(iconSize))
             }
             if (showFullScreenButton) {
-                IconButton(onClick = { ops.toggleFullScreen() }, modifier = Modifier.testTag("fullscreen_button")) {
+                IconButton(
+                    onClick = { ops.toggleFullScreen() },
+                    modifier = Modifier
+                        .testTag("fullscreen_button")
+                        .gzTooltip(
+                            title = "Mode Layar Penuh",
+                            description = "Sembunyikan status bar dan navigasi sistem agar area panel lebih luas.",
+                            tooltipState = tooltipState,
+                        ),
+                ) {
                     Icon(
                         if (ui.fullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                         contentDescription = if (ui.fullScreen) "Keluar Full Screen" else "Mode Full Screen",
@@ -824,10 +871,28 @@ private fun MainTopBar(
                     )
                 }
             }
-            IconButton(onClick = onOpenTheme, modifier = Modifier.testTag("theme_button")) {
-                Icon(Icons.Rounded.Palette, contentDescription = "Tema Nexora", tint = t.accent, modifier = Modifier.size(iconSize))
+            IconButton(
+                onClick = onOpenTheme,
+                modifier = Modifier
+                    .testTag("theme_button")
+                    .gzTooltip(
+                        title = "Tema & Skin Jize",
+                        description = "Atur warna aksen, skin kustom g.zip, sinkronisasi wallpaper, dan ganti ikon launcher.",
+                        tooltipState = tooltipState,
+                    ),
+            ) {
+                Icon(Icons.Rounded.Palette, contentDescription = "Tema GZ Manager", tint = t.accent, modifier = Modifier.size(iconSize))
             }
-            IconButton(onClick = { ops.showMainMenu() }, modifier = Modifier.testTag("menu_button")) {
+            IconButton(
+                onClick = { ops.showMainMenu() },
+                modifier = Modifier
+                    .testTag("menu_button")
+                    .gzTooltip(
+                        title = "Menu Utama",
+                        description = "Akses pengaturan GZ Manager, ganti ikon aplikasi, filter global, dan dialog Tentang.",
+                        tooltipState = tooltipState,
+                    ),
+            ) {
                 Icon(
                     Icons.Rounded.MoreVert,
                     contentDescription = "Menu lainnya",
@@ -1686,11 +1751,20 @@ private fun MtBottomBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val bottomTooltipState = LocalGzTooltipState.current
                 if (!inSelection) {
                     IconButton(
                         onClick = { ops.history(false) },
                         enabled = pane.canBack,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_back"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_back")
+                            .gzTooltip(
+                                title = "Kembali",
+                                description = "Kembali ke folder sebelumnya di riwayat panel aktif.",
+                                tooltipState = bottomTooltipState,
+                            ),
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
@@ -1701,19 +1775,43 @@ private fun MtBottomBar(
                     }
                     IconButton(
                         onClick = { ops.up(pane.index) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_up"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_up")
+                            .gzTooltip(
+                                title = "Naik Folder",
+                                description = "Masuk ke folder induk (satu tingkat di atas).",
+                                tooltipState = bottomTooltipState,
+                            ),
                     ) {
                         Icon(Icons.Rounded.ArrowUpward, contentDescription = "Naik folder", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.refreshActivePane(pane.index) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_refresh"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_refresh")
+                            .gzTooltip(
+                                title = "Segarkan Panel",
+                                description = "Muat ulang daftar berkas dan ukuran folder di panel aktif.",
+                                tooltipState = bottomTooltipState,
+                            ),
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = onCreate,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_create"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_create")
+                            .gzTooltip(
+                                title = "Buat Baru",
+                                description = "Buat folder baru, berkas baru, tab baru, atau buka tab Tempat Sampah.",
+                                tooltipState = bottomTooltipState,
+                            ),
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Tambah", tint = t.accent, modifier = Modifier.size(accentIconSize))
                     }
@@ -1721,18 +1819,44 @@ private fun MtBottomBar(
                         iconSize = barIconSize,
                         onSync = { ops.syncPanes() },
                         onSearch = { ops.promptSearch() },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sync"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_sync")
+                            .gzTooltip(
+                                title = "Ketuk: Tukar / Cari (Ikon Berputar)",
+                                description = "Menyesuaikan ikon yang sedang tampil: sinkronkan kedua panel atau buka pencarian.",
+                                altTitle = "Tekan Lama: Pencarian Langsung",
+                                altDescription = "Langsung membuka dialog pencarian berkas cepat di panel aktif.",
+                                tooltipState = bottomTooltipState,
+                            ),
                     )
                     IconButton(
                         onClick = onOpenHistorySheet,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_places"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_places")
+                            .gzTooltip(
+                                title = "Sejarah & Bookmark",
+                                description = "Buka riwayat navigasi dan daftar folder favorit (bisa juga geser bar ke atas).",
+                                tooltipState = bottomTooltipState,
+                            ),
                     ) {
                         Icon(Icons.Rounded.Bookmarks, contentDescription = "Sejarah & bookmark", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.history(true) },
                         enabled = pane.canFwd,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_fwd"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_fwd")
+                            .gzTooltip(
+                                title = "Maju",
+                                description = "Maju ke folder berikutnya di riwayat panel aktif.",
+                                tooltipState = bottomTooltipState,
+                            ),
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowForward,

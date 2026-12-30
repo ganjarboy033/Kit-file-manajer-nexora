@@ -1,0 +1,409 @@
+package com.nexfm
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.nexfm.ui.components.GlassSurface
+import com.nexfm.ui.components.PrimaryButton
+import com.nexfm.ui.theme.Nx
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+object AxmlDecoder {
+
+    fun isBinaryXml(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        val b0 = bytes[0].toInt() and 0xFF
+        val b1 = bytes[1].toInt() and 0xFF
+        val b2 = bytes[2].toInt() and 0xFF
+        val b3 = bytes[3].toInt() and 0xFF
+        return (b0 == 0x03 && b1 == 0x00 && b2 == 0x08 && b3 == 0x00)
+    }
+
+    fun decompile(bytes: ByteArray): String {
+        return runCatching {
+            if (!isBinaryXml(bytes)) {
+                return String(bytes, Charsets.UTF_8)
+            }
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+
+            // Header chunk
+            val type = buf.short.toInt() and 0xFFFF
+            val headerSize = buf.short.toInt() and 0xFFFF
+            val chunkSize = buf.int
+
+            val stringTable = mutableListOf<String>()
+            val sb = StringBuilder()
+            sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
+            var indent = 0
+
+            fun pad(): String = "    ".repeat(indent)
+
+            while (buf.hasRemaining()) {
+                val chunkStart = buf.position()
+                val chunkType = buf.short.toInt() and 0xFFFF
+                val chunkHeadSize = buf.short.toInt() and 0xFFFF
+                val size = buf.int
+                if (size <= 0) break
+
+                when (chunkType) {
+                    0x0001 -> { // String Pool
+                        val stringCount = buf.int
+                        val styleCount = buf.int
+                        val flags = buf.int
+                        val stringsStart = buf.int
+                        val stylesStart = buf.int
+
+                        val offsets = IntArray(stringCount)
+                        for (i in 0 until stringCount) {
+                            offsets[i] = buf.int
+                        }
+
+                        val isUtf8 = (flags and (1 shl 8)) != 0
+                        val poolBase = chunkStart + stringsStart
+
+                        for (i in 0 until stringCount) {
+                            val strOffset = poolBase + offsets[i]
+                            if (strOffset < bytes.size) {
+                                if (isUtf8) {
+                                    var pos = strOffset
+                                    val len1 = bytes[pos].toInt() and 0xFF
+                                    pos += if ((len1 and 0x80) != 0) 2 else 1
+                                    val len2 = bytes[pos].toInt() and 0xFF
+                                    pos += if ((len2 and 0x80) != 0) 2 else 1
+                                    val strBytes = mutableListOf<Byte>()
+                                    while (pos < bytes.size && bytes[pos] != 0.toByte()) {
+                                        strBytes.add(bytes[pos])
+                                        pos++
+                                    }
+                                    stringTable.add(String(strBytes.toByteArray(), Charsets.UTF_8))
+                                } else {
+                                    val len = ((bytes[strOffset + 1].toInt() and 0xFF) shl 8) or (bytes[strOffset].toInt() and 0xFF)
+                                    val textBytes = ByteArray(len * 2)
+                                    System.arraycopy(bytes, strOffset + 2, textBytes, 0, len * 2)
+                                    stringTable.add(String(textBytes, Charsets.UTF_16LE))
+                                }
+                            } else {
+                                stringTable.add("")
+                            }
+                        }
+                        buf.position(chunkStart + size)
+                    }
+                    0x0100 -> { // Start Namespace
+                        buf.int // line
+                        buf.int // comment
+                        val prefix = stringTable.getOrElse(buf.int) { "" }
+                        val uri = stringTable.getOrElse(buf.int) { "" }
+                        buf.position(chunkStart + size)
+                    }
+                    0x0101 -> { // End Namespace
+                        buf.position(chunkStart + size)
+                    }
+                    0x0102 -> { // Start Tag
+                        buf.int // line
+                        buf.int // comment
+                        val nsIdx = buf.int
+                        val nameIdx = buf.int
+                        buf.short // attrStart
+                        buf.short // attrSize
+                        val attrCount = buf.short.toInt() and 0xFFFF
+                        buf.short // idIndex
+                        buf.short // classIndex
+                        buf.short // styleIndex
+
+                        val tagName = stringTable.getOrElse(nameIdx) { "tag" }
+                        sb.append(pad()).append("<").append(tagName)
+
+                        if (indent == 0) {
+                            sb.append(" xmlns:android=\"http://schemas.android.com/apk/res/android\"")
+                        }
+
+                        for (i in 0 until attrCount) {
+                            val aNs = buf.int
+                            val aName = buf.int
+                            val aRawVal = buf.int
+                            val aType = buf.int shr 24
+                            val aData = buf.int
+
+                            val attrName = stringTable.getOrElse(aName) { "attr_$i" }
+                            val attrVal = if (aRawVal != -1 && aRawVal in stringTable.indices) {
+                                stringTable[aRawVal]
+                            } else {
+                                when (aType) {
+                                    0x03 -> stringTable.getOrElse(aData) { "@ref/0x${Integer.toHexString(aData)}" }
+                                    0x12 -> if (aData != 0) "true" else "false"
+                                    0x01 -> "@ref/0x${Integer.toHexString(aData)}"
+                                    0x10 -> aData.toString()
+                                    0x11 -> "0x${Integer.toHexString(aData)}"
+                                    else -> aData.toString()
+                                }
+                            }
+                            val prefix = if (aNs != -1) "android:" else ""
+                            sb.append("\n").append(pad()).append("    ")
+                                .append(prefix).append(attrName).append("=\"").append(attrVal).append("\"")
+                        }
+                        sb.append(">\n")
+                        indent++
+                        buf.position(chunkStart + size)
+                    }
+                    0x0103 -> { // End Tag
+                        buf.int // line
+                        buf.int // comment
+                        val nsIdx = buf.int
+                        val nameIdx = buf.int
+                        val tagName = stringTable.getOrElse(nameIdx) { "tag" }
+                        indent = (indent - 1).coerceAtLeast(0)
+                        sb.append(pad()).append("</").append(tagName).append(">\n")
+                        buf.position(chunkStart + size)
+                    }
+                    0x0104 -> { // Text
+                        buf.int // line
+                        buf.int // comment
+                        val nameIdx = buf.int
+                        val text = stringTable.getOrElse(nameIdx) { "" }
+                        if (text.isNotBlank()) {
+                            sb.append(pad()).append(text).append("\n")
+                        }
+                        buf.position(chunkStart + size)
+                    }
+                    else -> {
+                        buf.position(chunkStart + size)
+                    }
+                }
+            }
+            sb.toString()
+        }.getOrElse {
+            "<!-- Gagal mendekompilasi biner AXML: ${it.message} -->\n" + String(bytes, Charsets.UTF_8)
+        }
+    }
+}
+
+@Composable
+fun AxmlViewerDialog(
+    file: File,
+    onDismiss: () -> Unit,
+    onExported: (File) -> Unit = {},
+) {
+    val ctx = LocalContext.current
+    val t = Nx.tokens
+    var decompiledText by remember { mutableStateOf("Mendekompilasi AXML…") }
+    var searchQuery by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(true) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(file.absolutePath) {
+        isLoading = true
+        withContext(Dispatchers.IO) {
+            val bytes = file.readBytes()
+            decompiledText = AxmlDecoder.decompile(bytes)
+        }
+        isLoading = false
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        GlassSurface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .heightIn(max = 640.dp)
+                .clip(RoundedCornerShape(24.dp)),
+            strong = true,
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.Code,
+                        contentDescription = null,
+                        tint = t.accent,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Pembuka XML Biner (AXML Viewer)",
+                            color = t.palette.text,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                        )
+                        Text(
+                            file.name,
+                            color = t.palette.muted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = t.palette.muted)
+                    }
+                }
+
+                // Search Bar
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Cari tag, attribute, atau value…", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = t.palette.muted) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+
+                // Decompiled Text Container
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0F172A))
+                        .padding(12.dp),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(color = t.accent, modifier = Modifier.align(Alignment.Center))
+                    } else {
+                        val scrollH = rememberScrollState()
+                        val scrollV = rememberScrollState()
+                        val lines = remember(decompiledText, searchQuery) {
+                            decompiledText.lines().mapIndexed { idx, line ->
+                                val highlighted = searchQuery.isNotBlank() && line.contains(searchQuery, ignoreCase = true)
+                                Triple(idx + 1, line, highlighted)
+                            }
+                        }
+
+                        SelectionContainer {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(scrollV)
+                                    .horizontalScroll(scrollH),
+                            ) {
+                                lines.forEach { (lineNum, text, isMatch) ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(if (isMatch) t.accent.copy(alpha = 0.25f) else Color.Transparent),
+                                    ) {
+                                        Text(
+                                            "$lineNum ".padStart(4, ' '),
+                                            color = Color.Gray,
+                                            fontSize = 11.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                        Text(
+                                            text,
+                                            color = if (isMatch) Color(0xFFFDE047) else Color(0xFFE2E8F0),
+                                            fontSize = 11.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                statusMsg?.let { msg ->
+                    Text(msg, color = t.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // Footer Actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("AXML", decompiledText))
+                                statusMsg = "XML berhasil disalin ke papan klip!"
+                            },
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Salin Semua", fontSize = 12.sp)
+                        }
+
+                        TextButton(
+                            onClick = {
+                                val dest = File(file.parentFile ?: ctx.filesDir, "${file.nameWithoutExtension}_decompiled.xml")
+                                dest.writeText(decompiledText, Charsets.UTF_8)
+                                statusMsg = "Diekspor: ${dest.name}"
+                                onExported(dest)
+                            },
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Ekspor XML", fontSize = 12.sp)
+                        }
+                    }
+
+                    TextButton(onClick = onDismiss) {
+                        Text("Tutup", color = t.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}

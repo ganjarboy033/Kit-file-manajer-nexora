@@ -41,7 +41,9 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -153,8 +155,8 @@ fun LocalStorageDrawer(
                             )
                         }
                         Column(Modifier.weight(1f)) {
-                            Text("Lokal & Alat", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = d.headerTitleSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val skinTag = t.skin?.let { " · ${it.name}" }.orEmpty()
+                            Text("GZ Manager • Jize Edition", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = d.headerTitleSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val skinTag = t.skin?.let { " · ${it.name}" } ?: " · v2.0 - Jize Custom Skin"
                             Text("$activeLabel aktif$skinTag", color = t.accent, fontSize = d.headerSubSp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Row {
@@ -303,7 +305,9 @@ fun LocalStorageDrawer(
                             )
                         }
 
-                        item { DrawerActionRow(Icons.Rounded.Tune, "Pengaturan NexFM", "Switch Info, Cari, Debug & Compact UI", d) { onDismiss(); ops.openFeatureSettings() } }
+                        item { DrawerActionRow(Icons.Rounded.Tune, "Pengaturan GZ Manager", "Switch Info, Cari, Tooltip, Debug & Compact UI", d) { onDismiss(); ops.openFeatureSettings() } }
+                        item { DrawerActionRow(Icons.Rounded.Palette, "Ganti Ikon Aplikasi", "6 variasi ikon launcher Jize Edition", d) { onDismiss(); ops.openIconSwitcher() } }
+                        item { DrawerActionRow(Icons.Rounded.Info, "Tentang & Ikon 3D", "v2.0 • Seumur Hidup (Jize Edition)", d) { onDismiss(); ops.openAbout() } }
                         if (ui.featureSettings.debugLoggingEnabled) {
                             item { DrawerActionRow(Icons.Rounded.BugReport, "Debug Panel & Export Log ZIP", d = d) { onDismiss(); ops.openDebugPanel() } }
                         }

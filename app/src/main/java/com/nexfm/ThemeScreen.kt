@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -137,6 +138,8 @@ fun ThemeScreen(
     var skinToDelete by remember { mutableStateOf<SkinManifest?>(null) }
     var confirmResetSkin by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var showIconSwitcher by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
 
     val skinZipPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -262,6 +265,20 @@ fun ThemeScreen(
         )
     }
 
+    if (showIconSwitcher) {
+        IconSwitcherDialog(onDismiss = { showIconSwitcher = false })
+    }
+
+    if (showAboutDialog) {
+        AboutGzDialog(
+            onDismiss = { showAboutDialog = false },
+            onOpenIconSwitcher = {
+                showAboutDialog = false
+                showIconSwitcher = true
+            },
+        )
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -295,8 +312,8 @@ fun ThemeScreen(
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = t.accent, modifier = Modifier.size(20.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Tampilan & Tema NexFM", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                        Text("${t.pack.name} · ${t.surface.label} · ${t.tab.label}", color = t.palette.muted, fontSize = 12.sp)
+                        Text("GZ Manager • Jize Edition", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Text("v2.0 - Jize Custom Skin · ${t.pack.name}", color = t.palette.muted, fontSize = 12.sp)
                     }
                 }
             }
@@ -468,6 +485,43 @@ fun ThemeScreen(
                         checked = store.customSkinIconsEnabled,
                         onCheckedChange = { store.setV3Setting("skin_icons", it) },
                     )
+                    CompactSettingsToggleRow(
+                        title = "Tooltip Tekan-Lama (Long-Press)",
+                        subtitle = "Tahan tombol > 0.85 detik untuk melihat fungsi tunggal & ganda",
+                        checked = store.tooltipsEnabled,
+                        onCheckedChange = { store.setV3Setting("tooltips", it) },
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassSurface(
+                            modifier = Modifier.weight(1f).testTag("theme_icon_switcher_btn"),
+                            strong = true,
+                            onClick = { showIconSwitcher = true },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Palette, contentDescription = null, tint = t.accent, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(5.dp))
+                                Text("Ganti Ikon (6)", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                        GlassSurface(
+                            modifier = Modifier.weight(1f).testTag("theme_about_btn"),
+                            onClick = { showAboutDialog = true },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = t.accent, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(5.dp))
+                                Text("Tentang & 3D", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
 
                     if (store.activeSkin?.wallpaperFile != null) {
                         CompactSettingsToggleRow(
@@ -1075,11 +1129,52 @@ fun ThemeScreen(
 
         item { SectionHead("Latar Belakang & Foto") }
         item {
+            GlassSurface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(st.cardCorner),
+                onClick = { store.setV3Setting("sync_wallpaper", !store.syncWithWallpaper) },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = store.syncWithWallpaper,
+                        onCheckedChange = { store.setV3Setting("sync_wallpaper", it) },
+                        modifier = Modifier.testTag("sync_wallpaper_checkbox"),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Samakan dengan Wallpaper",
+                            color = t.palette.text,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        Text(
+                            if (store.syncWithWallpaper) {
+                                "Aktif — latar otomatis mengikuti wallpaper aktif (pilihan manual dinonaktifkan sementara)"
+                            } else {
+                                "Sinkronkan latar aplikasi dengan foto wallpaper atau wallpaper skin aktif"
+                            },
+                            color = t.palette.muted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+        }
+        item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(BgKind.entries.toList()) { b ->
-                    PresetChip(b.label, t.bg == b) {
-                        if (b == BgKind.PHOTO && store.bgImagePath == null) pickPhoto()
-                        else store.run("/bg ${b.slug}")
+                    PresetChip(b.label, t.bg == b && !store.syncWithWallpaper) {
+                        if (store.syncWithWallpaper) {
+                            skinStatus = true to "Nonaktifkan centang \"Samakan dengan Wallpaper\" untuk memilih latar manual"
+                        } else if (b == BgKind.PHOTO && store.bgImagePath == null) {
+                            pickPhoto()
+                        } else {
+                            store.run("/bg ${b.slug}")
+                        }
                     }
                 }
             }

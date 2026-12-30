@@ -137,7 +137,9 @@ import com.nexfm.archive.OversizeConfirmDialog
 import com.nexfm.archive.SplitMode
 import com.nexfm.archive.TestReportDialog
 import com.nexfm.archive.nexoraArcStyle
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.Videocam
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.pressable
 import com.nexfm.ui.loaders.NxLoader
@@ -367,6 +369,40 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
         )
         return
     }
+    if (modal is ActiveModal.About) {
+        AboutGzDialog(
+            onDismiss = { ops.dismissModal() },
+            onOpenIconSwitcher = { ops.openIconSwitcher() },
+        )
+        return
+    }
+    if (modal is ActiveModal.IconSwitcher) {
+        IconSwitcherDialog(
+            onDismiss = { ops.dismissModal() },
+            onIconChanged = { ops.toast("Ikon aplikasi diganti ke ${it.title}") },
+        )
+        return
+    }
+    if (modal is ActiveModal.AxmlViewer) {
+        AxmlViewerDialog(
+            file = modal.file,
+            onDismiss = { ops.dismissModal() },
+            onExported = { ops.refresh() },
+        )
+        return
+    }
+    if (modal is ActiveModal.VideoStabilizer) {
+        VideoStabilizerDialog(
+            inputFile = modal.file,
+            onDismiss = { ops.dismissModal() },
+            onFinished = {
+                ops.dismissModal()
+                ops.toast("Video disimpan: ${it.name}")
+                ops.refresh()
+            },
+        )
+        return
+    }
     val t = Nx.tokens
     val ctx = LocalContext.current
 
@@ -407,6 +443,10 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     is ActiveModal.ArchivePasswordPrompt,
                     is ActiveModal.ArchivePreview,
                     is ActiveModal.DeleteDialog,
+                    ActiveModal.About,
+                    ActiveModal.IconSwitcher,
+                    is ActiveModal.AxmlViewer,
+                    is ActiveModal.VideoStabilizer,
                     -> Unit
 
                     is ActiveModal.ActionSheet -> {
@@ -614,6 +654,21 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                         ops.openUniversalReader(first.file)
                                     } else ops.toast("Pilih satu file untuk dibaca")
                                 })
+                                if (one && !first.dir && first.file != null) {
+                                    val fl = first.file.name.lowercase(Locale.ROOT)
+                                    if (fl.endsWith(".xml") || fl.endsWith(".axml")) {
+                                        add(Triple(Icons.Rounded.Info, "Buka AXML Viewer") {
+                                            ops.clearSelection(modal.paneIdx)
+                                            ops.openAxmlViewer(first.file)
+                                        })
+                                    }
+                                    if (fl.matches(Regex(".*\\.(mp4|mkv|webm|3gp|mov|avi)$"))) {
+                                        add(Triple(Icons.Rounded.Videocam, "Stabilisasi Video") {
+                                            ops.clearSelection(modal.paneIdx)
+                                            ops.openVideoStabilizer(first.file)
+                                        })
+                                    }
+                                }
                                 add(Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Buka dengan…") {
                                     if (one && !first.dir && first.file != null) {
                                         ops.clearSelection(modal.paneIdx)
@@ -912,8 +967,20 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             item {
                                 ModalRow(
                                     Icons.Rounded.Tune,
-                                    "Pengaturan NexFM",
+                                    "Pengaturan GZ Manager",
                                 ) { ops.openFeatureSettings() }
+                            }
+                            item {
+                                ModalRow(
+                                    Icons.Rounded.Palette,
+                                    "Ganti Ikon Aplikasi (6 Gaya)",
+                                ) { ops.openIconSwitcher() }
+                            }
+                            item {
+                                ModalRow(
+                                    Icons.Rounded.Info,
+                                    "Tentang GZ Manager • Jize Edition",
+                                ) { ops.openAbout() }
                             }
                             if (ui.featureSettings.debugLoggingEnabled) {
                                 item {
@@ -1200,7 +1267,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 title = "Ikon Full Single-Panel di Tab",
                                 subtitle = "Perluas panel aktif jadi 100% lebar layar lalu kembalikan ke Dual-Pane",
                                 checked = store.showFullSinglePaneButton,
-                                onCheckedChange = { store.setV3Setting("single_pane_btn", it) },
+                                onCheckedChange = { store.setV3Setting("singlepane_btn", it) },
                             )
                             FeatureSwitchRow(
                                 title = "Sorotan Kedip RGB Otomatis",
@@ -1212,7 +1279,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 title = "Buka Hasil Analisis di Tab Baru",
                                 subtitle = "Buka hasil ukuran folder & sampah di tab penuh",
                                 checked = store.openResultsInTab,
-                                onCheckedChange = { store.setV3Setting("open_results_tab", it) },
+                                onCheckedChange = { store.setV3Setting("results_tab", it) },
                             )
                             FeatureSwitchRow(
                                 title = "Hitung Isi Folder Otomatis",
@@ -1226,7 +1293,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 title = "Bolehkan Perkecil (Minimize) Proses",
                                 subtitle = "Sembunyikan dialog proses besar ke ikon lingkaran top bar",
                                 checked = store.allowMinimizeTasks,
-                                onCheckedChange = { store.setV3Setting("allow_minimize", it) },
+                                onCheckedChange = { store.setV3Setting("allow_min_task", it) },
                             )
                             FeatureSwitchRow(
                                 title = "Mesin Arsip Paralel (Fast Engine)",
@@ -1238,7 +1305,31 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                                 title = "Preview Cepat Teks & Gambar Arsip",
                                 subtitle = "Buka berkas di dalam arsip secara lazy tanpa ekstrak penuh",
                                 checked = store.archivePreviewEnabled,
-                                onCheckedChange = { store.setV3Setting("archive_preview", it) },
+                                onCheckedChange = { store.setV3Setting("arc_preview", it) },
+                            )
+
+                            Text("FITUR GZ MANAGER • JIZE EDITION", color = t.accent, fontSize = st.subSp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = st.sectionHeadTopPad))
+                            FeatureSwitchRow(
+                                title = "Tooltip Tekan-Lama (Long-Press)",
+                                subtitle = "Tahan tombol toolbar selama 0,85 detik untuk melihat fungsi lengkapnya",
+                                checked = store.tooltipsEnabled,
+                                onCheckedChange = { store.setV3Setting("tooltips", it) },
+                            )
+                            FeatureSwitchRow(
+                                title = "Samakan dengan Wallpaper",
+                                subtitle = "Jadikan wallpaper aktif atau skin sebagai latar belakang utama",
+                                checked = store.syncWithWallpaper,
+                                onCheckedChange = { store.setV3Setting("sync_wallpaper", it) },
+                            )
+                            ModalRow(
+                                icon = Icons.Rounded.Palette,
+                                label = "Ganti Ikon Launcher (6 Gaya)",
+                                onClick = { ops.openIconSwitcher() },
+                            )
+                            ModalRow(
+                                icon = Icons.Rounded.Info,
+                                label = "Tentang & Ikon 3D Interaktif",
+                                onClick = { ops.openAbout() },
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -91,38 +92,65 @@ class View : ComponentActivity() {
         setContent {
             NexoraTheme(store) {
                 val tk = Nx.tokens
-                Box(Modifier.fillMaxSize()) {
-                    NexoraBackground()
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .navigationBarsPadding(),
-                    ) {
-                        GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = CircleShape, strong = true) {
-                            Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { finish() }) {
-                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = tk.palette.text)
+                when {
+                    n.matches(IMAGE) -> {
+                        PremiumImageViewer(initialFile = file, store = store, onBack = { finish() })
+                    }
+                    n.endsWith(".pdf") -> {
+                        PremiumPdfViewer(file = file, onBack = { finish() })
+                    }
+                    n.endsWith(".xml") -> {
+                        AxmlViewerDialog(file = file, onDismiss = { finish() })
+                    }
+                    else -> {
+                        var showStabilizer by remember { mutableStateOf(false) }
+                        val isVideo = n.matches(Regex(".*\\.(mp4|mkv|webm|3gp|mov|avi)$"))
+
+                        Box(Modifier.fillMaxSize()) {
+                            NexoraBackground()
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding(),
+                            ) {
+                                GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = CircleShape, strong = true) {
+                                    Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { finish() }) {
+                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = tk.palette.text)
+                                        }
+                                        Text(file.name, color = tk.palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                        if (isVideo) {
+                                            IconButton(onClick = { showStabilizer = true }) {
+                                                Icon(Icons.Rounded.Videocam, "Stabilisasi Video Offline", tint = tk.accent)
+                                            }
+                                        }
+                                    }
                                 }
-                                Text(file.name, color = tk.palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                    when {
+                                        n.matches(MEDIA) -> MediaViewer(file)
+                                        n.matches(FONT) -> FontViewer(file)
+                                        n.endsWith(".apk") -> ApkViewer(file)
+                                        n.endsWith(".sh") -> ScriptViewer(file)
+                                        else -> Text("Format tidak didukung", color = tk.palette.muted, modifier = Modifier.align(Alignment.Center))
+                                    }
+                                }
                             }
-                        }
-                        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
-                            when {
-                                n.matches(IMAGE) -> ImageViewer(file)
-                                n.matches(MEDIA) -> MediaViewer(file)
-                                n.matches(FONT) -> FontViewer(file)
-                                n.endsWith(".apk") -> ApkViewer(file)
-                                n.endsWith(".pdf") -> PdfViewer(file)
-                                n.endsWith(".sh") -> ScriptViewer(file)
-                                else -> Text("Format tidak didukung", color = tk.palette.muted, modifier = Modifier.align(Alignment.Center))
+
+                            MiniAudioCard(
+                                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
+                            )
+
+                            if (showStabilizer) {
+                                VideoStabilizerDialog(
+                                    inputFile = file,
+                                    onDismiss = { showStabilizer = false },
+                                    onFinished = { showStabilizer = false },
+                                )
                             }
                         }
                     }
-
-                    MiniAudioCard(
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
-                    )
                 }
             }
         }

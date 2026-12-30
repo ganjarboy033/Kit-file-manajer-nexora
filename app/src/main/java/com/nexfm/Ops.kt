@@ -719,6 +719,22 @@ class Ops(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(modal = ActiveModal.FeatureSettingsModal) }
     }
 
+    fun openAbout() {
+        _ui.update { it.copy(modal = ActiveModal.About) }
+    }
+
+    fun openIconSwitcher() {
+        _ui.update { it.copy(modal = ActiveModal.IconSwitcher) }
+    }
+
+    fun openAxmlViewer(file: File) {
+        _ui.update { it.copy(modal = ActiveModal.AxmlViewer(file)) }
+    }
+
+    fun openVideoStabilizer(file: File) {
+        _ui.update { it.copy(modal = ActiveModal.VideoStabilizer(file)) }
+    }
+
     fun openDebugPanel() {
         if (!featureSettings.debugLoggingEnabled) {
             toast("Aktifkan Debug Panel terlebih dahulu di Pengaturan")

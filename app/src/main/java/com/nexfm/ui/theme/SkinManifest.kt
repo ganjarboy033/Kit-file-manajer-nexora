@@ -79,6 +79,8 @@ data class SkinManifest(
     val iconsDir: File? = null,
     val badgeFile: File? = null,
     val wallpaperFile: File? = null,
+    val iconMap: Map<String, String> = emptyMap(),
+    val syncWithWallpaperDefault: Boolean = false,
 ) {
     val isBadgeRaster: Boolean
         get() = badgeFile != null && badgeFile.extension.lowercase(Locale.ROOT) in setOf("png", "webp", "jpg", "jpeg")
@@ -90,16 +92,37 @@ data class SkinManifest(
         else -> fallback
     }
 
-    /** Cari file ikon raster yang dapat di-decode langsung oleh Android BitmapFactory. */
+    /** Cari file ikon raster yang dapat di-decode langsung oleh Android BitmapFactory (termasuk alias manifest Jize Edition). */
     fun iconFile(name: String): File? {
         val dir = iconsDir ?: return null
         if (!dir.isDirectory) return null
         val safeName = name.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_\\-]"), "")
         if (safeName.isEmpty()) return null
-        val candidates = listOf("$safeName.png", "$safeName.webp", "$safeName.jpg", "$safeName.jpeg")
-        return candidates.firstNotNullOfOrNull { fName ->
-            File(dir, fName).takeIf { it.isFile && it.length() > 0L }
+        val root = rootDir
+        // 1. Cek mapping eksplisit di skin_manifest.json ("icons": { ... })
+        val mappedCandidates = buildList {
+            iconMap[safeName]?.let { add(it) }
+            ICON_ALIASES[safeName]?.forEach { alias -> iconMap[alias]?.let { add(it) } }
         }
+        if (root != null) {
+            for (rel in mappedCandidates) {
+                val f = File(root, rel)
+                if (isChildPath(f, root) && f.isFile && f.length() > 0L &&
+                    f.extension.lowercase(Locale.ROOT) in setOf("png", "webp", "jpg", "jpeg")
+                ) {
+                    return f
+                }
+            }
+        }
+        // 2. Fallback pencarian berdasarkan nama & alias di folder icons/
+        val namesToTry = listOf(safeName) + (ICON_ALIASES[safeName].orEmpty())
+        val exts = listOf("png", "webp", "jpg", "jpeg")
+        for (n in namesToTry) {
+            for (ext in exts) {
+                File(dir, "$n.$ext").takeIf { it.isFile && it.length() > 0L }?.let { return it }
+            }
+        }
+        return null
     }
 
     /** Cari file ikon termasuk SVG untuk keperluan diagnostik & pelaporan partial-apply. */
@@ -121,6 +144,24 @@ data class SkinManifest(
             "ic_action_copy", "ic_action_move", "ic_action_delete",
             "ic_action_rename", "ic_action_search", "ic_action_dual_pane",
             "ic_action_settings",
+            // Alias Jize Edition (ganjarboy033/fitur)
+            "ic_search", "ic_swap_pane", "ic_zip", "ic_apk", "ic_pdf",
+            "ic_image_viewer", "ic_video_stabilizer",
+        )
+
+        val ICON_ALIASES = mapOf(
+            "ic_action_search" to listOf("ic_search"),
+            "ic_search" to listOf("ic_action_search"),
+            "ic_action_dual_pane" to listOf("ic_swap_pane"),
+            "ic_swap_pane" to listOf("ic_action_dual_pane"),
+            "ic_file_zip" to listOf("ic_zip"),
+            "ic_zip" to listOf("ic_file_zip"),
+            "ic_file_apk" to listOf("ic_apk"),
+            "ic_apk" to listOf("ic_file_apk"),
+            "ic_file_doc" to listOf("ic_pdf"),
+            "ic_pdf" to listOf("ic_file_doc"),
+            "ic_file_image" to listOf("ic_image_viewer"),
+            "ic_image_viewer" to listOf("ic_file_image"),
         )
     }
 }
@@ -201,6 +242,19 @@ fun parseSkinManifestSafe(jsonText: String, rootDir: File? = null): SkinManifest
         } else null
     }
 
+    val iconMap = buildMap<String, String> {
+        val iconsObj = obj.optJSONObject("icons")
+        if (iconsObj != null) {
+            val keys = iconsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = iconsObj.optString(k, "").trim()
+                if (k.isNotBlank() && v.isNotBlank()) put(k.lowercase(Locale.ROOT), v)
+            }
+        }
+    }
+    val syncWallDefault = obj.optBoolean("syncWithWallpaperDefault", false)
+
     SkinManifest(
         id = safeId,
         name = name,
@@ -213,6 +267,8 @@ fun parseSkinManifestSafe(jsonText: String, rootDir: File? = null): SkinManifest
         iconsDir = iconsDir,
         badgeFile = badgeFile,
         wallpaperFile = wallFile,
+        iconMap = iconMap,
+        syncWithWallpaperDefault = syncWallDefault,
     )
 }.getOrNull()
 

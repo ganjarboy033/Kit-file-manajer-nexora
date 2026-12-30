@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deep Gradient Backdrop -->
+    <path
+        android:fillColor="#1E1E2E"
+        android:pathData="M0,0h108v108h-108z"/>
+    <!-- Translucent Crystal Polygon 1 -->
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M54,16 L90,36 L72,88 L36,88 L18,36 Z"/>
+    <!-- Translucent Crystal Facet 2 -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M54,16 L72,88 L36,88 Z"/>
+    <!-- Specular Diamond Highlight -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M54,26 L66,48 L54,72 L42,48 Z"/>
+</vector>
