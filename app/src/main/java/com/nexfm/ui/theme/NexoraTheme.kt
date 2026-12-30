@@ -74,6 +74,7 @@ data class NexoraTokens(
     val customSkinIconsEnabled: Boolean = true,
     val syncWithWallpaper: Boolean = false,
     val tooltipsEnabled: Boolean = true,
+    val skinRevision: Int = 0,
 )
 
 val LocalNexora = compositionLocalOf<NexoraTokens> { error("NexoraTheme belum dipasang") }
@@ -184,6 +185,7 @@ fun NexoraTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         customSkinIconsEnabled = settings.customSkinIconsEnabled,
         syncWithWallpaper = settings.syncWithWallpaper,
         tooltipsEnabled = settings.tooltipsEnabled,
+        skinRevision = settings.skinRevision,
     )
 
     val view = LocalView.current

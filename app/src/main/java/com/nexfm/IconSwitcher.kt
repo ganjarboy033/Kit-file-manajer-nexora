@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -212,7 +213,7 @@ fun IconSwitcherDialog(
                     columns = GridCells.Fixed(2),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
                     contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
                     items(GzAppIcon.entries) { icon ->
@@ -310,6 +311,17 @@ fun IconSwitcherDialog(
                         if (ok) {
                             currentIcon = iconToApply
                             onIconChanged(iconToApply)
+                            android.widget.Toast.makeText(
+                                ctx,
+                                "Ikon launcher diganti ke \"${iconToApply.title}\". Tunggu 1-3 detik di layar beranda.",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            android.widget.Toast.makeText(
+                                ctx,
+                                "Gagal mengganti ikon launcher.",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
                         }
                         selectedForConfirm = null
                     },

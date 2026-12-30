@@ -266,6 +266,37 @@ fun PremiumImageViewer(
             }
         }
 
+        // Floating Zoom % Badge (tap to reset 100%)
+        AnimatedVisibility(
+            visible = scale > 1.05f,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 74.dp, end = 12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .border(1.dp, t.accent.copy(alpha = 0.65f), CircleShape)
+                    .clickable {
+                        scale = 1f
+                        offsetX = 0f
+                        offsetY = 0f
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    "${(scale * 100).toInt()}% · Reset",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
         // Top Navigation Bar
         AnimatedVisibility(
             visible = showControls,
@@ -376,15 +407,18 @@ fun PremiumImageViewer(
                         Icon(Icons.Rounded.Crop, contentDescription = "Potong Gambar", tint = t.palette.text)
                     }
 
-                    // Set as Wallpaper
+                    // Set as Wallpaper (connected to "Samakan dengan Wallpaper" checkbox)
                     IconButton(onClick = {
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) {
                                 store.importBackground(Uri.fromFile(currentFile))
                             }
+                            if (ok) {
+                                store.setV3Setting("sync_wallpaper", true)
+                            }
                             android.widget.Toast.makeText(
                                 ctx,
-                                if (ok) "Wallpaper aplikasi diperbarui" else "Gagal memasang wallpaper",
+                                if (ok) "Wallpaper diterapkan & sinkronisasi diaktifkan" else "Gagal memasang wallpaper",
                                 android.widget.Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -416,12 +450,21 @@ fun PremiumImageViewer(
             runCatching {
                 val exif = ExifInterface(currentFile.absolutePath)
                 val sdf = SimpleDateFormat("dd MMM yyyy HH:mm:ss", Locale.getDefault())
+                val latLong = FloatArray(2)
+                @Suppress("DEPRECATION")
+                val hasLoc = exif.getLatLong(latLong)
+                val locText = if (hasLoc) {
+                    "${"%.5f".format(Locale.US, latLong[0])}, ${"%.5f".format(Locale.US, latLong[1])}"
+                } else {
+                    "-"
+                }
                 listOf(
                     "Nama Berkas" to currentFile.name,
-                    "Lokasi" to currentFile.absolutePath,
+                    "Lokasi Berkas" to currentFile.absolutePath,
                     "Resolusi Asli" to "${rawWidth}x${rawHeight} piksel",
                     "Ukuran Berkas" to "${Formatter.formatShortFileSize(ctx, currentFile.length())} (${currentFile.length()} bytes)",
                     "Waktu Modifikasi" to sdf.format(Date(currentFile.lastModified())),
+                    "Lokasi GPS" to locText,
                     "Model Kamera" to (exif.getAttribute(ExifInterface.TAG_MODEL) ?: "-"),
                     "Produsen" to (exif.getAttribute(ExifInterface.TAG_MAKE) ?: "-"),
                     "ISO" to (exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS) ?: "-"),

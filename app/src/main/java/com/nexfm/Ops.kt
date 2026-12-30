@@ -1629,7 +1629,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
             // Klik satu kali pada file di dalam arsip: ekstrak hanya file tersebut secara lazy (atau pratinjau cepat)
             val zip = p.zip ?: return
             val lower = it.name.lowercase()
-            if (archiveSettings.enabled && (lower.matches(IMG_EXT) || lower.matches(CODE_EXT))) {
+            if (archiveSettings.enabled && (lower.matches(IMG_EXT) || (lower.matches(CODE_EXT) && !lower.endsWith(".xml") && !lower.endsWith(".axml")))) {
                 previewArchiveEntry(idx, it)
                 return
             }
@@ -1668,9 +1668,56 @@ class Ops(app: Application) : AndroidViewModel(app) {
         launchInternalOrExternal(f)
     }
 
+    private fun isBinaryXmlFile(f: File): Boolean = runCatching {
+        if (!f.isFile || f.length() < 4L) return false
+        f.inputStream().use { inp ->
+            val head = ByteArray(4)
+            if (inp.read(head) < 4) false else AxmlDecoder.isBinaryXml(head)
+        }
+    }.getOrDefault(false)
+
     private fun launchInternalOrExternal(f: File) {
         val n = f.name.lowercase()
+        val ext = f.extension.lowercase()
+        if (ext.isNotEmpty()) {
+            val savedDefault = OpenWithPrefs.getDefaultForExt(ctx, ext)
+            if (savedDefault != null && savedDefault.startsWith("ext:")) {
+                val target = savedDefault.removePrefix("ext:")
+                val slash = target.indexOf('/')
+                if (slash > 0) {
+                    val pkg = target.substring(0, slash)
+                    val cls = target.substring(slash + 1)
+                    val i = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(Prov.uri(f), Prov.mime(f.name))
+                        .setClassName(pkg, cls)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    runCatching { onLaunchIntent?.invoke(i) }.onFailure { viewExternal(f) }
+                    return
+                }
+            }
+            when (savedDefault) {
+                "editor" -> { onOpenEditor?.invoke(f); return }
+                "image", "pdf", "font_viewer", "svg_tools", "nine_patch", "apk_viewer", "script_runner" -> { onOpenViewer?.invoke(f); return }
+                "audio" -> { Audio.play(ctx, f); return }
+                "video" -> { onOpenVideo?.invoke(f); return }
+                "axml" -> { openAxmlViewer(f); return }
+                "video_stabilizer" -> { openVideoStabilizer(f); return }
+                "hex", "dex_tools", "arsc_tools", "class_tools" -> { openUniversalReader(f, 1); return }
+                "compare_result" -> { toggleCompareMode(); openUniversalReader(f, 0); return }
+                "signature_importer" -> { computeProperties(activeIdx, listOf(f)); return }
+                "archive", "apk_tools", "plugin_viewer", "jar_tools" -> {
+                    if (isAnyArchive(f.name) || isZip(f.name)) {
+                        openZip(activeIdx, f)
+                    } else {
+                        openUniversalReader(f, 0)
+                    }
+                    return
+                }
+                "system" -> { viewExternal(f); return }
+            }
+        }
         when {
+            (n.endsWith(".xml") || n.endsWith(".axml")) && isBinaryXmlFile(f) -> openAxmlViewer(f)
             n.matches(Regex(Vid.EXT)) -> onOpenVideo?.invoke(f)
             n.matches(Audio.EXT) -> Audio.play(ctx, f)
             n.endsWith(".sh") -> _ui.update { it.copy(modal = ActiveModal.ScriptChoice(f)) }

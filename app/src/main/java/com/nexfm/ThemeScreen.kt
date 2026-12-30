@@ -251,14 +251,14 @@ fun ThemeScreen(
             containerColor = t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.75f, 1f)),
             shape = RoundedCornerShape(store.dialogCornerRadius.dp),
             title = { Text("Reset ke Tema Bawaan?", color = t.palette.text, fontWeight = FontWeight.Bold) },
-            text = { Text("Nonaktifkan custom skin aktif dan kembali ke tema bawaan NexFM. Skin yang sudah terpasang tetap disimpan di daftar.", color = t.palette.muted, fontSize = 13.sp) },
+            text = { Text("Nonaktifkan custom skin aktif dan kembali ke tema bawaan GZ Manager. Skin yang sudah terpasang tetap disimpan di daftar.", color = t.palette.muted, fontSize = 13.sp) },
             dismissButton = {
                 TextButton(onClick = { confirmResetSkin = false }) { Text("Batal", color = t.palette.muted) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     store.clearSkin()
-                    skinStatus = true to "Kembali ke tema bawaan NexFM"
+                    skinStatus = true to "Kembali ke tema bawaan GZ Manager"
                     confirmResetSkin = false
                 }) { Text("Reset", color = t.accent, fontWeight = FontWeight.Bold) }
             },
@@ -431,7 +431,7 @@ fun ThemeScreen(
                         GlassSurface(
                             modifier = Modifier.weight(1f).testTag("export_skin_btn"),
                             onClick = {
-                                val slug = store.activeSkin?.id ?: "nexfm_skin"
+                                val slug = store.activeSkin?.id ?: "gzmanager_skin"
                                 exportSkinLauncher.launch("${slug}_export.zip")
                             },
                         ) {
@@ -448,7 +448,7 @@ fun ThemeScreen(
                         GlassSurface(
                             modifier = Modifier.weight(1f).testTag("backup_theme_btn"),
                             onClick = {
-                                backupAllLauncher.launch("nexfm_backup.nexskin.zip")
+                                backupAllLauncher.launch("gzmanager_backup.gzskin.zip")
                             },
                         ) {
                             Row(

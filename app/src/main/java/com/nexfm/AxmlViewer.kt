@@ -3,6 +3,7 @@ package com.nexfm
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -230,6 +232,37 @@ object AxmlDecoder {
     }
 }
 
+private fun highlightAxmlLine(line: String, isMatch: Boolean) = buildAnnotatedString {
+    if (isMatch) {
+        withStyle(SpanStyle(color = Color(0xFFFDE047), fontWeight = FontWeight.SemiBold)) { append(line) }
+        return@buildAnnotatedString
+    }
+    val trimmed = line.trimStart()
+    if (trimmed.startsWith("<!--") || trimmed.startsWith("<?")) {
+        withStyle(SpanStyle(color = Color(0xFF94A3B8))) { append(line) }
+        return@buildAnnotatedString
+    }
+    val tokenRegex = Regex("""(</?[\w:.-]+|/?>)|(android:[\w.-]+)|([\w.-]+)(?==)|("[^"]*")""")
+    var cursor = 0
+    for (m in tokenRegex.findAll(line)) {
+        if (m.range.first > cursor) {
+            withStyle(SpanStyle(color = Color(0xFFE2E8F0))) { append(line.substring(cursor, m.range.first)) }
+        }
+        val color = when {
+            m.groupValues[1].isNotEmpty() -> Color(0xFFC084FC) // Tag ungu terang
+            m.groupValues[2].isNotEmpty() -> Color(0xFF34D399) // android:* zamrud
+            m.groupValues[3].isNotEmpty() -> Color(0xFF38BDF8) // Nama atribut biru langit
+            m.groupValues[4].isNotEmpty() -> Color(0xFFFBBF24) // Value string amber
+            else -> Color(0xFFE2E8F0)
+        }
+        withStyle(SpanStyle(color = color)) { append(m.value) }
+        cursor = m.range.last + 1
+    }
+    if (cursor < line.length) {
+        withStyle(SpanStyle(color = Color(0xFFE2E8F0))) { append(line.substring(cursor)) }
+    }
+}
+
 @Composable
 fun AxmlViewerDialog(
     file: File,
@@ -239,6 +272,7 @@ fun AxmlViewerDialog(
     val ctx = LocalContext.current
     val t = Nx.tokens
     var decompiledText by remember { mutableStateOf("Mendekompilasi AXML…") }
+    var isBinarySource by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
@@ -247,6 +281,7 @@ fun AxmlViewerDialog(
         isLoading = true
         withContext(Dispatchers.IO) {
             val bytes = file.readBytes()
+            isBinarySource = AxmlDecoder.isBinaryXml(bytes)
             decompiledText = AxmlDecoder.decompile(bytes)
         }
         isLoading = false
@@ -287,9 +322,9 @@ fun AxmlViewerDialog(
                             fontSize = 16.sp,
                         )
                         Text(
-                            file.name,
-                            color = t.palette.muted,
-                            fontSize = 12.sp,
+                            "${file.name} · ${if (isBinarySource) "Biner AXML (0x00080003)" else "XML Teks"}",
+                            color = if (isBinarySource) t.accent else t.palette.muted,
+                            fontSize = 11.5.sp,
                             maxLines = 1,
                         )
                     }
@@ -350,8 +385,7 @@ fun AxmlViewerDialog(
                                             fontFamily = FontFamily.Monospace,
                                         )
                                         Text(
-                                            text,
-                                            color = if (isMatch) Color(0xFFFDE047) else Color(0xFFE2E8F0),
+                                            text = remember(text, isMatch) { highlightAxmlLine(text, isMatch) },
                                             fontSize = 11.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                         )
@@ -372,7 +406,7 @@ fun AxmlViewerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(
                             onClick = {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -382,7 +416,7 @@ fun AxmlViewerDialog(
                         ) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Salin Semua", fontSize = 12.sp)
+                            Text("Salin", fontSize = 11.5.sp)
                         }
 
                         TextButton(
@@ -395,7 +429,24 @@ fun AxmlViewerDialog(
                         ) {
                             Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Ekspor XML", fontSize = 12.sp)
+                            Text("Ekspor", fontSize = 11.5.sp)
+                        }
+
+                        TextButton(
+                            onClick = {
+                                val target = if (isBinarySource) {
+                                    File(ctx.cacheDir, "${file.nameWithoutExtension}_edit.xml").also {
+                                        it.writeText(decompiledText, Charsets.UTF_8)
+                                    }
+                                } else file
+                                runCatching {
+                                    ctx.startActivity(Intent(ctx, Edit::class.java).putExtra("path", target.path))
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Edit", fontSize = 11.5.sp)
                         }
                     }
 

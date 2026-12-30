@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nexfm.ui.command.NxAction
@@ -105,6 +106,7 @@ class NxThemeStore(context: Context) : ThemeSettings {
     override var archivePreviewEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_arc_preview", true)); private set
     override var syncWithWallpaper: Boolean by mutableStateOf(sp.getBoolean("v3_sync_wallpaper", false)); private set
     override var tooltipsEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_tooltips", true)); private set
+    override var skinRevision: Int by mutableIntStateOf(0); private set
 
     // ------------------------------------------------------------------ perintah
     fun run(command: String): NxRunResult {
@@ -256,6 +258,8 @@ class NxThemeStore(context: Context) : ThemeSettings {
             activeSkinId = report.manifest.id
             activeSkin = report.manifest
             wallpaperOpacity = report.manifest.backdropOpacity.coerceIn(0.05f, 0.85f)
+            if (report.manifest.syncWithWallpaperDefault) syncWithWallpaper = true
+            skinRevision++
             save()
         }
         return res
@@ -316,6 +320,7 @@ class NxThemeStore(context: Context) : ThemeSettings {
         syncWithWallpaper = sp.getBoolean("v3_sync_wallpaper", false)
         tooltipsEnabled = sp.getBoolean("v3_tooltips", true)
         SkinManager.clearIconCache()
+        skinRevision++
         refreshSkins()
     }
 
@@ -324,6 +329,7 @@ class NxThemeStore(context: Context) : ThemeSettings {
         SkinManager.clearIconCache()
         activeSkinId = loaded.id
         activeSkin = loaded
+        skinRevision++
         save()
         return true
     }
@@ -332,6 +338,7 @@ class NxThemeStore(context: Context) : ThemeSettings {
         SkinManager.clearIconCache()
         activeSkinId = null
         activeSkin = null
+        skinRevision++
         save()
     }
 
@@ -342,6 +349,7 @@ class NxThemeStore(context: Context) : ThemeSettings {
             activeSkin = null
         }
         installedSkins = SkinManager.listInstalledSkins(appContext)
+        skinRevision++
         save()
         return ok
     }

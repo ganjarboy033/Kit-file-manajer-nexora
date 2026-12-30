@@ -8,17 +8,21 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,7 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,13 +73,12 @@ import androidx.compose.ui.window.DialogProperties
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.PrimaryButton
 import com.nexfm.ui.theme.Nx
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
 enum class StabilizationPreset(
@@ -193,7 +201,20 @@ fun VideoStabilizerDialog(
     var progressVal by remember { mutableFloatStateOf(0f) }
     var progressStatus by remember { mutableStateOf("Siap memproses") }
     var compareSliderPos by remember { mutableFloatStateOf(0.5f) }
-    var showComparePreview by remember { mutableStateOf(false) }
+    var showComparePreview by remember { mutableStateOf(true) }
+    var previewFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(inputFile.absolutePath) {
+        previewFrame = withContext(Dispatchers.IO) {
+            runCatching {
+                val mmr = MediaMetadataRetriever()
+                mmr.setDataSource(inputFile.absolutePath)
+                val bmp = mmr.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                mmr.release()
+                bmp?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
 
     Dialog(
         onDismissRequest = { if (!isProcessing) onDismiss() },
@@ -304,14 +325,71 @@ fun VideoStabilizerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color.Black.copy(alpha = 0.5f))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Simulasi Perbandingan Sebelum & Sesudah:", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Before (Guncang Asli)", color = Color.Red.copy(0.8f), fontSize = 10.sp)
-                            Text("After (${selectedPreset.title})", color = Color.Green.copy(0.8f), fontSize = 10.sp)
+                            Text("Before (Asli)", color = Color(0xFFFCA5A5), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            Text("After (${selectedPreset.title} · crop ${(selectedPreset.cropRatio * 100).toInt()}%)", color = Color(0xFF86EFAC), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0F172A)),
+                        ) {
+                            val totalW = maxWidth
+                            val bmp = previewFrame
+                            if (bmp != null) {
+                                // Left/Full base layer: Before (original uncropped frame)
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = "Before Frame",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                // Right clipped overlay: After (stabilized crop margin preview)
+                                val rightStart = totalW * compareSliderPos
+                                val zoomScale = 1f + selectedPreset.cropRatio
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = rightStart)
+                                        .width((totalW - rightStart).coerceAtLeast(0.dp))
+                                        .fillMaxHeight()
+                                        .clipToBounds(),
+                                ) {
+                                    Image(
+                                        bitmap = bmp,
+                                        contentDescription = "After Frame Preview",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .width(totalW)
+                                            .fillMaxHeight()
+                                            .offset(x = -rightStart)
+                                            .graphicsLayer {
+                                                scaleX = zoomScale
+                                                scaleY = zoomScale
+                                            },
+                                    )
+                                }
+                                // Vertical split divider
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = rightStart - 1.dp)
+                                        .width(2.dp)
+                                        .fillMaxHeight()
+                                        .background(t.accent),
+                                )
+                            } else {
+                                Text(
+                                    "Pratinjau frame tidak tersedia",
+                                    color = Color.White.copy(alpha = 0.6f),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                            }
                         }
                         Slider(
                             value = compareSliderPos,
@@ -345,11 +423,67 @@ fun VideoStabilizerDialog(
                         TextButton(onClick = onDismiss) {
                             Text("Batal", color = t.palette.muted)
                         }
-                        Spacer(Modifier.width(8.dp))
+                        TextButton(
+                            onClick = {
+                                val appCtx = ctx.applicationContext
+                                val preset = selectedPreset
+                                val bgTask = TaskQueueManager.registerExternal(
+                                    kind = TaskKind.COMPRESS,
+                                    title = "Stabilisasi: ${inputFile.name}",
+                                    canPause = false,
+                                )
+                                android.widget.Toast.makeText(
+                                    ctx,
+                                    "Diproses di latar belakang. Pantau progres di ikon tugas atas.",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                                onDismiss()
+                                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                                    val res = VideoStabilizerEngine.processStabilization(
+                                        context = appCtx,
+                                        inputFile = inputFile,
+                                        preset = preset,
+                                        onProgress = { p, msg ->
+                                            TaskQueueManager.updateExternal(
+                                                taskId = bgTask.id,
+                                                done = (p * 100).toInt(),
+                                                total = 100,
+                                                current = msg,
+                                                prog = p,
+                                            )
+                                        },
+                                    )
+                                    res.fold(
+                                        onSuccess = { out ->
+                                            TaskQueueManager.finishExternal(bgTask.id)
+                                            withContext(Dispatchers.Main) {
+                                                android.widget.Toast.makeText(
+                                                    appCtx,
+                                                    "Selesai: ${out.name}",
+                                                    android.widget.Toast.LENGTH_SHORT,
+                                                ).show()
+                                                onFinished(out)
+                                            }
+                                        },
+                                        onFailure = { err ->
+                                            TaskQueueManager.finishExternal(bgTask.id, error = err.message)
+                                        },
+                                    )
+                                }
+                            },
+                        ) {
+                            Text("Background", color = t.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.width(4.dp))
                         PrimaryButton(
-                            text = "Mulai Stabilisasi",
+                            text = "Stabilisasi",
                             onClick = {
                                 isProcessing = true
+                                val bgTask = TaskQueueManager.registerExternal(
+                                    kind = TaskKind.COMPRESS,
+                                    title = "Stabilisasi: ${inputFile.name}",
+                                    canPause = false,
+                                )
                                 scope.launch {
                                     val res = VideoStabilizerEngine.processStabilization(
                                         context = ctx,
@@ -358,12 +492,25 @@ fun VideoStabilizerDialog(
                                         onProgress = { p, msg ->
                                             progressVal = p
                                             progressStatus = msg
+                                            TaskQueueManager.updateExternal(
+                                                taskId = bgTask.id,
+                                                done = (p * 100).toInt(),
+                                                total = 100,
+                                                current = msg,
+                                                prog = p,
+                                            )
                                         },
                                     )
                                     isProcessing = false
                                     res.fold(
-                                        onSuccess = { onFinished(it) },
-                                        onFailure = { progressStatus = "Gagal: ${it.message}" },
+                                        onSuccess = {
+                                            TaskQueueManager.finishExternal(bgTask.id)
+                                            onFinished(it)
+                                        },
+                                        onFailure = {
+                                            TaskQueueManager.finishExternal(bgTask.id, error = it.message)
+                                            progressStatus = "Gagal: ${it.message}"
+                                        },
                                     )
                                 }
                             },

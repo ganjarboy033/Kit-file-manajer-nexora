@@ -81,4 +81,6 @@ interface ThemeSettings {
     val syncWithWallpaper: Boolean get() = false
     /** Tooltip tekan-lama (long-press) tunggal & ganda untuk tombol fitur. */
     val tooltipsEnabled: Boolean get() = true
+    /** Counter revisi cache-busting untuk reload ikon skin ZIP secara instan. */
+    val skinRevision: Int get() = 0
 }

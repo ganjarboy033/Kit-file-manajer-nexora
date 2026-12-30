@@ -6,4 +6,11 @@
     <color name="nexfm_surface_dark">#1A2130</color>
     <color name="nexfm_accent">#4F6BED</color>
     <color name="nexfm_error">#EF4444</color>
+    <!-- GZ Manager • Jize Edition Palette -->
+    <color name="gz_bg_dark">#120E1E</color>
+    <color name="gz_surface">#1E1830</color>
+    <color name="gz_accent_purple">#8B5CF6</color>
+    <color name="gz_accent_silver">#D1D5DB</color>
+    <color name="gz_text_primary">#F3F4F6</color>
+    <color name="gz_text_secondary">#9CA3AF</color>
 </resources>

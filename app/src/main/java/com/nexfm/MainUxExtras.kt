@@ -110,6 +110,7 @@ fun QuickFilterChipsBar(
     modifier: Modifier = Modifier,
 ) {
     val t = Nx.tokens
+    val tooltipState = LocalGzTooltipState.current
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
@@ -123,6 +124,13 @@ fun QuickFilterChipsBar(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(if (compareActive) t.accent else t.palette.surface.copy(alpha = 0.72f))
+                        .gzTooltip(
+                            title = "Compare (Bandingkan Panel)",
+                            description = "Ketuk untuk menyorot perbedaan file & folder terhadap panel seberang.",
+                            altTitle = "Status Compare",
+                            altDescription = if (compareActive) "Aktif: perbedaan file sedang disorot." else "Nonaktif: semua item tampil normal.",
+                            tooltipState = tooltipState,
+                        )
                         .clickable { onToggleCompare() }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                         .testTag("quick_compare_chip"),
@@ -142,6 +150,13 @@ fun QuickFilterChipsBar(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(if (sel) t.accent else t.palette.surface.copy(alpha = 0.65f))
+                    .gzTooltip(
+                        title = "Filter: ${f.label}",
+                        description = "Tampilkan hanya item kategori ${f.label.lowercase(Locale.ROOT)} di folder aktif.",
+                        altTitle = "Filter / Pencarian",
+                        altDescription = "Ketuk 'Semua' untuk reset, atau gunakan ikon Cari di bilah atas untuk mencari berdasarkan nama.",
+                        tooltipState = tooltipState,
+                    )
                     .clickable { onSelectFilter(f.id) }
                     .padding(horizontal = 10.dp, vertical = 5.dp)
                     .testTag("quick_filter_${f.id.lowercase(Locale.ROOT)}"),

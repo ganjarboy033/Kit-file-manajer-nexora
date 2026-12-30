@@ -81,6 +81,7 @@ data class SkinManifest(
     val wallpaperFile: File? = null,
     val iconMap: Map<String, String> = emptyMap(),
     val syncWithWallpaperDefault: Boolean = false,
+    val fallbackToDefault: Boolean = true,
 ) {
     val isBadgeRaster: Boolean
         get() = badgeFile != null && badgeFile.extension.lowercase(Locale.ROOT) in setOf("png", "webp", "jpg", "jpeg")
@@ -254,6 +255,7 @@ fun parseSkinManifestSafe(jsonText: String, rootDir: File? = null): SkinManifest
         }
     }
     val syncWallDefault = obj.optBoolean("syncWithWallpaperDefault", false)
+    val fallbackToDefault = obj.optBoolean("fallbackToDefault", true)
 
     SkinManifest(
         id = safeId,
@@ -269,6 +271,7 @@ fun parseSkinManifestSafe(jsonText: String, rootDir: File? = null): SkinManifest
         wallpaperFile = wallFile,
         iconMap = iconMap,
         syncWithWallpaperDefault = syncWallDefault,
+        fallbackToDefault = fallbackToDefault,
     )
 }.getOrNull()
 
@@ -367,6 +370,16 @@ object SkinManager {
                     if (decodeImageFile(f, 64) != null) rasterCount++ else skipped.add("icons/${f.name}")
                 }
                 ext == "svg" -> svgCount++
+            }
+        }
+        // Validasi mapping eksplisit di skin_manifest.json ("icons": { ... })
+        manifest.rootDir?.let { root ->
+            manifest.iconMap.forEach { (id, relPath) ->
+                val f = File(root, relPath)
+                if (!isChildPath(f, root) || !f.isFile || f.length() <= 0L) {
+                    val tag = "map:$id->$relPath"
+                    if (tag !in skipped) skipped.add(tag)
+                }
             }
         }
 
@@ -488,7 +501,7 @@ fun skinIcon(
 ) {
     val tokens = Nx.tokens
     val skin = if (tokens.customSkinIconsEnabled) tokens.skin else null
-    val bmp = remember(skin?.id, skin?.iconsDir?.absolutePath, name) {
+    val bmp = remember(skin?.id, skin?.iconsDir?.absolutePath, name, tokens.skinRevision) {
         SkinManager.decodeIconBitmap(skin, name)
     }
     if (bmp != null) {

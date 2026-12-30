@@ -70,7 +70,7 @@ public class DebugActivity extends Activity {
         super.onCreate(state);
         loadThemeColors();
         AppLog.init(this);
-        setTitle("NexFM Debug Panel");
+        setTitle("GZ Manager Debug Panel");
 
         LinearLayout root = column();
         root.setBackgroundColor(bgColor);
@@ -78,7 +78,7 @@ public class DebugActivity extends Activity {
         root.setPadding(24, 18, 24, 18);
 
         TextView header = new TextView(this);
-        header.setText("NexFM Debug Panel");
+        header.setText("GZ Manager Debug Panel");
         header.setTextColor(textColor);
         header.setTextSize(18);
         header.setTypeface(Typeface.DEFAULT_BOLD);
@@ -90,7 +90,7 @@ public class DebugActivity extends Activity {
         styledButton(quick, "Export Log ke ZIP", true, this::exportLogToZip);
         styledButton(quick, "Copy Log", false, () -> copy(AppLog.read(level)));
         styledButton(quick, "Restart App", false, () ->
-                SafeUi.confirm(this, "Restart App", "Tutup paksa lalu buka ulang NexFM?", this::restart));
+                SafeUi.confirm(this, "Restart App", "Tutup paksa lalu buka ulang GZ Manager?", this::restart));
         HorizontalScrollView quickBar = new HorizontalScrollView(this);
         quickBar.setHorizontalScrollBarEnabled(false);
         quickBar.addView(quick);
@@ -133,7 +133,7 @@ public class DebugActivity extends Activity {
     private void exportLogToZip() {
         SafeUi.task(this, "Mengompres log ke ZIP…", cancel -> {
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-            String fileName = "nexfm_debug_" + stamp + ".zip";
+            String fileName = "gzmanager_debug_" + stamp + ".zip";
             String infoText = info();
             String savedPath = writeZipToDownloads(fileName, infoText);
             runOnUiThread(() -> {

@@ -119,7 +119,7 @@ object SkinBackupManager {
                     }
                 } else {
                     zos.putNextEntry(ZipEntry("README.md"))
-                    val readme = "Paket skin diekspor dari NexFM (${manifestJson.optString("name")}).\n"
+                    val readme = "Paket skin diekspor dari GZ Manager (${manifestJson.optString("name")}).\n"
                     zos.write(readme.toByteArray(Charsets.UTF_8))
                     zos.closeEntry()
                     entryCount++
@@ -261,7 +261,7 @@ object SkinBackupManager {
             val metaFile = File(tempDir, BACKUP_META)
             val themeFile = File(tempDir, THEME_JSON)
             if (!metaFile.isFile && !themeFile.isFile) {
-                throw IllegalArgumentException("File ini bukan backup tema/skin NexFM yang valid")
+                throw IllegalArgumentException("File ini bukan backup tema/skin GZ Manager yang valid")
             }
 
             var themeCount = 0

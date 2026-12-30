@@ -388,7 +388,7 @@ fun LocalStorageDrawer(
                                 d = d,
                             ) { onDismiss(); ops.toggleHidden() }
                         }
-                        item { DrawerActionRow(Icons.Rounded.PowerSettingsNew, "Keluar NexFM", d = d) { onDismiss(); onFinishApp() } }
+                        item { DrawerActionRow(Icons.Rounded.PowerSettingsNew, "Keluar GZ Manager", d = d) { onDismiss(); onFinishApp() } }
                     }
                 }
             }

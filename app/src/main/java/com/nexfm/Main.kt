@@ -547,6 +547,13 @@ class Main : ComponentActivity() {
                             .padding(bottom = if (showBottomBar) (if (superCompactBottomBar || compactLandscape) 52.dp else 74.dp) else 12.dp),
                     )
 
+                    PdfTtsIslandBar(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 56.dp),
+                    )
+
                     LocalStorageDrawer(
                         visible = showDrawer,
                         ui = ui,
@@ -803,6 +810,15 @@ private fun MainTopBar(
                                 color = t.accent,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Text(
+                                "· v2.0 - Jize Custom Skin",
+                                color = t.accent.copy(alpha = 0.85f),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 9.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1199,10 +1215,17 @@ private fun PaneCard(
                             )
                         }
                     }
+                    val paneTooltipState = LocalGzTooltipState.current
                     if (showSinglePaneBtn) {
                         IconButton(
                             onClick = { ops.toggleSinglePane(pane.index) },
-                            modifier = Modifier.testTag("single_pane_toggle_${pane.index}"),
+                            modifier = Modifier
+                                .testTag("single_pane_toggle_${pane.index}")
+                                .gzTooltip(
+                                    title = if (isSinglePane) "Kembali ke Dual-Pane" else "Full Single-Panel",
+                                    description = if (isSinglePane) "Tampilkan kembali kedua panel berdampingan." else "Perluas panel ini menjadi 100% lebar layar.",
+                                    tooltipState = paneTooltipState,
+                                ),
                         ) {
                             Icon(
                                 imageVector = if (isSinglePane) Icons.AutoMirrored.Rounded.CompareArrows else Icons.Rounded.Fullscreen,
@@ -1213,7 +1236,14 @@ private fun PaneCard(
                         }
                     }
                     if ((pane.isSearchTab || (pane.kind == PaneKind.TRASH && !pane.canBack)) && pane.closable) {
-                        IconButton(onClick = { ops.closeTab(pane.index) }) {
+                        IconButton(
+                            onClick = { ops.closeTab(pane.index) },
+                            modifier = Modifier.gzTooltip(
+                                title = if (pane.isSearchTab) "Tutup Tab Pencarian" else "Tutup Tempat Sampah",
+                                description = "Tutup tab ini dan kembali ke panel sebelumnya.",
+                                tooltipState = paneTooltipState,
+                            ),
+                        ) {
                             Icon(
                                 Icons.Rounded.Close,
                                 contentDescription = if (pane.isSearchTab) "Tutup Tab Pencarian" else "Tutup Tempat Sampah",
@@ -1222,7 +1252,14 @@ private fun PaneCard(
                             )
                         }
                     } else {
-                        IconButton(onClick = { ops.up(pane.index) }) {
+                        IconButton(
+                            onClick = { ops.up(pane.index) },
+                            modifier = Modifier.gzTooltip(
+                                title = if (pane.isExpandedSearch) "Kembali ke Folder Asli" else "Naik Folder",
+                                description = if (pane.isExpandedSearch) "Keluar dari hasil pencarian di panel ini." else "Masuk ke folder induk pada panel $sideLabel.",
+                                tooltipState = paneTooltipState,
+                            ),
+                        ) {
                             Icon(
                                 Icons.Rounded.ArrowUpward,
                                 contentDescription = if (pane.isExpandedSearch) "Kembali ke folder asli" else "Naik folder di panel $sideLabel",
@@ -1868,31 +1905,36 @@ private fun MtBottomBar(
                 } else {
                     IconButton(
                         onClick = { ops.selectAll(pane.index) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_all"),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_all")
+                            .gzTooltip(title = "Pilih Semua", description = "Tandai seluruh item di folder panel aktif.", tooltipState = bottomTooltipState),
                     ) {
                         Icon(Icons.Rounded.SelectAll, contentDescription = "Pilih semua", tint = t.accent, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.invertSelection(pane.index) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_invert"),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_invert")
+                            .gzTooltip(title = "Balik Pilihan", description = "Tukar status item terpilih dan yang tidak terpilih.", tooltipState = bottomTooltipState),
                     ) {
                         Icon(Icons.Rounded.Flip, contentDescription = "Balik pilihan", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.clearSelection(pane.index) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_clear"),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_clear")
+                            .gzTooltip(title = "Batal Pilih", description = "Hapus semua tanda centang item terpilih.", tooltipState = bottomTooltipState),
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Batal pilih", tint = t.error, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.rangeSelect(pane.index) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_range"),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_range")
+                            .gzTooltip(title = "Pilih Rentang", description = "Tandai semua item di antara item terpilih pertama dan terakhir.", tooltipState = bottomTooltipState),
                     ) {
                         Icon(Icons.Rounded.LinearScale, contentDescription = "Pilih rentang", tint = t.palette.text, modifier = Modifier.size(barIconSize))
                     }
                     IconButton(
                         onClick = { ops.openActionSheetForPane(pane.index) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_actions"),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_sel_actions")
+                            .gzTooltip(title = "Aksi Batch", description = "Salin, pindah, hapus, kompres, ganti nama, atau kelola item terpilih.", tooltipState = bottomTooltipState),
                     ) {
                         Icon(Icons.Rounded.MoreHoriz, contentDescription = "Menu aksi batch", tint = t.accent, modifier = Modifier.size(accentIconSize))
                     }

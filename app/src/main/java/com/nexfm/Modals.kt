@@ -892,7 +892,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     ActiveModal.MainMenu -> {
                         val activePane = ui.panes[ui.activePane]
                         val selCount = activePane.sel.size
-                        ModalTitle("Menu NexFM")
+                        ModalTitle("Menu GZ Manager")
                         LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(mt.listSpacing)) {
                             if (selCount > 0) {
                                 item {
@@ -1138,7 +1138,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
 
                     ActiveModal.FeatureSettingsModal -> {
                         val fs = ui.featureSettings
-                        ModalTitle("Pengaturan NexFM")
+                        ModalTitle("Pengaturan GZ Manager")
                         Column(
                             Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(st.rowSpacing),
