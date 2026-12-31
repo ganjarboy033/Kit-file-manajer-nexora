@@ -296,6 +296,8 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                 sources = modal.sources,
                 initialOutDir = modal.outDir,
                 settings = ops.archiveSettings,
+                thisPaneDir = modal.thisPaneDir,
+                enableExtraDestPicker = store.extraDestPicker,
                 onClose = { ops.dismissModal() },
                 onStart = { opts -> ops.startCreateArchive(opts) },
             )
@@ -307,9 +309,91 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                 archiveFile = modal.file,
                 initialOutDir = modal.initialOutDir,
                 defaultIntoSubfolder = ops.archiveSettings.defaultExtractSubfolder,
+                thisPaneDir = modal.thisPaneDir,
+                enableExtraDestPicker = store.extraDestPicker,
                 onDismiss = { ops.dismissModal() },
                 onStart = { parentDir, folderName, intoSub, pw ->
                     ops.startExtractArchive(modal.paneIdx, modal.file, parentDir, folderName, intoSub, pw)
+                },
+            )
+            return
+        }
+        is ActiveModal.ConflictPrompt -> {
+            val t = Nx.tokens
+            val dt = NxCompact.tokens.dialog
+            Dialog(
+                onDismissRequest = { ops.dismissModal() },
+                properties = DialogProperties(usePlatformDefaultWidth = true),
+            ) {
+                GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(dt.corner), strong = true) {
+                    Column(
+                        Modifier.padding(dt.pad),
+                        verticalArrangement = Arrangement.spacedBy(dt.spacing),
+                    ) {
+                        Text(
+                            "Nama File Sudah Ada",
+                            color = t.palette.text,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                        )
+                        Text(
+                            "${modal.conflictNames.size} item bentrok di ${modal.destDir.name.ifEmpty { modal.destDir.path }}:",
+                            color = t.palette.muted,
+                            fontSize = 12.5.sp,
+                        )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(t.palette.variant.copy(alpha = 0.35f))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            modal.conflictNames.take(4).forEach { n ->
+                                Text("• $n", color = t.palette.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (modal.conflictNames.size > 4) {
+                                Text("…dan ${modal.conflictNames.size - 4} item lainnya", color = t.palette.muted, fontSize = 11.sp)
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(
+                                    onClick = { ops.dismissModal(); modal.onChoice(com.nexfm.engine.Conflict.SKIP) },
+                                    modifier = Modifier.testTag("conflict_skip_btn"),
+                                ) { Text("Lewati", color = t.palette.text, fontWeight = FontWeight.SemiBold) }
+                                TextButton(
+                                    onClick = { ops.dismissModal(); modal.onChoice(com.nexfm.engine.Conflict.OVERWRITE) },
+                                    modifier = Modifier.testTag("conflict_overwrite_btn"),
+                                ) { Text("Timpa", color = t.error, fontWeight = FontWeight.Bold) }
+                                TextButton(
+                                    onClick = { ops.dismissModal(); modal.onChoice(com.nexfm.engine.Conflict.KEEP_BOTH) },
+                                    modifier = Modifier.testTag("conflict_keep_both_btn"),
+                                ) { Text("Simpan keduanya", color = t.accent, fontWeight = FontWeight.Bold) }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { ops.dismissModal() }) {
+                                    Text("Batal", color = t.palette.muted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+        is ActiveModal.PickDestForTransfer -> {
+            val t = Nx.tokens
+            com.nexfm.dest.DestinationPicker(
+                thisPane = modal.thisPaneDir,
+                otherPane = modal.otherPaneDir,
+                container = t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.8f, 1f)),
+                text = t.palette.text,
+                accent = t.accent,
+                onDismiss = { ops.dismissModal() },
+                onPick = { chosen ->
+                    ops.dismissModal()
+                    ops.copyOrMoveTo(modal.paneIdx, modal.files, modal.move, chosen)
                 },
             )
             return
@@ -413,8 +497,22 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
     val st = NxCompact.tokens.settings
     val compactUi = dt.compact || mt.compact
 
+    val backGuard = rememberDoubleBackGuard()
     Dialog(
-        onDismissRequest = { ops.dismissModal() },
+        onDismissRequest = {
+            when {
+                modal is ActiveModal.SearchResults && modal.scanning -> {
+                    backGuard.onBackPress(ctx, { ops.toast(it) }) { ops.cancelSearch() }
+                }
+                modal is ActiveModal.FolderSizes && modal.calculating -> {
+                    backGuard.onBackPress(ctx, { ops.toast(it) }) { ops.cancelFolderSizes() }
+                }
+                modal is ActiveModal.Properties && modal.counting -> {
+                    backGuard.onBackPress(ctx, { ops.toast(it) }) { ops.cancelProperties() }
+                }
+                else -> ops.dismissModal()
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = !isFullSearch),
     ) {
         val baseSurfaceMod = if (isFullSearch) {
@@ -438,6 +536,8 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     ActiveModal.None,
                     is ActiveModal.CreateArchive,
                     is ActiveModal.ExtractArchive,
+                    is ActiveModal.ConflictPrompt,
+                    is ActiveModal.PickDestForTransfer,
                     is ActiveModal.ArchiveOversizeConfirm,
                     is ActiveModal.ArchiveTestReport,
                     is ActiveModal.ArchivePasswordPrompt,
@@ -625,12 +725,23 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             val copyLbl = if (oppHasZip) "Tambah ke ZIP" else "Salin ke $targetLabel"
                             val moveLbl = if (oppHasZip) "Pindah ke ZIP" else "Pindah ke $targetLabel"
 
-                            val transferActions = listOf(
-                                Triple(Icons.Rounded.ContentCopy, false, copyLbl) to { ops.copyOrMove(modal.paneIdx, files, false) },
-                                Triple(Icons.AutoMirrored.Rounded.DriveFileMove, true, moveLbl) to { ops.copyOrMove(modal.paneIdx, files, true) },
-                                Triple(Icons.Rounded.Link, false, "Tautan ke $targetLabel") to { ops.createSymlinks(modal.paneIdx, files) },
-                                Triple(Icons.Rounded.Archive, false, "Buat arsip (v2)…") to { ops.promptCreateArchive(modal.paneIdx, files) },
-                            )
+                            val transferActions = buildList {
+                                add(Triple(Icons.Rounded.ContentCopy, false, copyLbl) to { ops.copyOrMove(modal.paneIdx, files, false) })
+                                add(Triple(Icons.AutoMirrored.Rounded.DriveFileMove, true, moveLbl) to { ops.copyOrMove(modal.paneIdx, files, true) })
+                                if (store.extraDestPicker) {
+                                    add(Triple(Icons.Rounded.ContentCopy, false, "Ke panel ini") to {
+                                        ops.copyOrMoveTo(modal.paneIdx, files, move = false, target = pane.dir, forcedConflict = com.nexfm.engine.Conflict.KEEP_BOTH)
+                                    })
+                                    add(Triple(Icons.Rounded.Folder, false, "Salin ke…") to {
+                                        ops.promptPickDest(modal.paneIdx, files, move = false)
+                                    })
+                                    add(Triple(Icons.AutoMirrored.Rounded.DriveFileMove, true, "Pindah ke…") to {
+                                        ops.promptPickDest(modal.paneIdx, files, move = true)
+                                    })
+                                }
+                                add(Triple(Icons.Rounded.Link, false, "Tautan ke $targetLabel") to { ops.createSymlinks(modal.paneIdx, files) })
+                                add(Triple(Icons.Rounded.Archive, false, "Buat arsip (v2)…") to { ops.promptCreateArchive(modal.paneIdx, files) })
+                            }
                             val isSingleArchive = one && !first.dir && Ops.isAnyArchive(first.name)
                             val standardActions = buildList {
                                 add(Triple(Icons.Rounded.Archive, "Kompres cepat ZIP") { ops.compressFiles(modal.paneIdx, files) })

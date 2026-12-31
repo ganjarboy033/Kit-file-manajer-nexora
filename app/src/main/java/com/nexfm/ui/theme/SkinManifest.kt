@@ -329,6 +329,7 @@ object SkinManager {
 
     fun clearIconCache() {
         iconCache.evictAll()
+        SkinIconProvider.clearCaches()
     }
 
     fun decodeImageFile(file: File?, targetSize: Int = 128): ImageBitmap? {
@@ -499,24 +500,12 @@ fun skinIcon(
     tint: Color = LocalContentColor.current,
     applyTintToBitmap: Boolean = false,
 ) {
-    val tokens = Nx.tokens
-    val skin = if (tokens.customSkinIconsEnabled) tokens.skin else null
-    val bmp = remember(skin?.id, skin?.iconsDir?.absolutePath, name, tokens.skinRevision) {
-        SkinManager.decodeIconBitmap(skin, name)
-    }
-    if (bmp != null) {
-        Image(
-            bitmap = bmp,
-            contentDescription = contentDescription,
-            modifier = modifier,
-            colorFilter = if (applyTintToBitmap && tint != Color.Unspecified) ColorFilter.tint(tint) else null,
-        )
-    } else {
-        Icon(
-            imageVector = fallback,
-            contentDescription = contentDescription,
-            modifier = modifier,
-            tint = tint,
-        )
-    }
+    SkinSvgOrFallbackIcon(
+        name = name,
+        fallback = fallback,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        tint = tint,
+        applyTintToBitmap = applyTintToBitmap,
+    )
 }

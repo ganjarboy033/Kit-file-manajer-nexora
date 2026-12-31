@@ -160,6 +160,8 @@ fun CreateArchiveDialog(
     sources: List<File>,
     initialOutDir: File,
     settings: ArchiveSettings,
+    thisPaneDir: File? = null,
+    enableExtraDestPicker: Boolean = false,
     onClose: () -> Unit,
     onStart: (CreateOptions) -> Unit,
 ) {
@@ -174,6 +176,7 @@ fun CreateArchiveDialog(
     var name by remember { mutableStateOf(defaultName) }
     var outDir by remember { mutableStateOf(initialOutDir) }
     var showDirPicker by remember { mutableStateOf(false) }
+    var showExtraPicker by remember { mutableStateOf(false) }
     var format by remember { mutableStateOf(Format.ZIP) }
     var level by remember { mutableStateOf(Level.NORMAL) }
     var crypto by remember { mutableStateOf(Crypto.AES256) }
@@ -195,6 +198,20 @@ fun CreateArchiveDialog(
             onSelect = { chosen ->
                 outDir = chosen
                 showDirPicker = false
+            },
+        )
+    }
+    if (showExtraPicker) {
+        com.nexfm.dest.DestinationPicker(
+            thisPane = thisPaneDir ?: outDir,
+            otherPane = initialOutDir,
+            container = s.surface.copy(alpha = s.dialogAlpha),
+            text = s.text,
+            accent = s.accent,
+            onDismiss = { showExtraPicker = false },
+            onPick = { chosen ->
+                outDir = chosen
+                showExtraPicker = false
             },
         )
     }
@@ -244,6 +261,27 @@ fun CreateArchiveDialog(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (enableExtraDestPicker) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (thisPaneDir != null) {
+                    TextButton(
+                        onClick = { outDir = thisPaneDir },
+                        modifier = Modifier.testTag("arc_create_this_pane_btn"),
+                    ) {
+                        Text("Ke panel ini", color = s.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                TextButton(
+                    onClick = { showExtraPicker = true },
+                    modifier = Modifier.testTag("arc_create_dest_picker_btn"),
+                ) {
+                    Text("Pilih tujuan…", color = s.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = name,
@@ -549,6 +587,8 @@ fun ExtractArchiveDialog(
     archiveFile: File,
     initialOutDir: File,
     defaultIntoSubfolder: Boolean = true,
+    thisPaneDir: File? = null,
+    enableExtraDestPicker: Boolean = false,
     onDismiss: () -> Unit,
     onStart: (parentDir: File, folderName: String, intoSubfolder: Boolean, password: CharArray) -> Unit,
 ) {
@@ -571,6 +611,7 @@ fun ExtractArchiveDialog(
     var pass by remember { mutableStateOf("") }
     var showPass by remember { mutableStateOf(false) }
     var showDirPicker by remember { mutableStateOf(false) }
+    var showExtraPicker by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     if (showDirPicker) {
@@ -581,6 +622,20 @@ fun ExtractArchiveDialog(
             onSelect = { chosen ->
                 outDir = chosen
                 showDirPicker = false
+            },
+        )
+    }
+    if (showExtraPicker) {
+        com.nexfm.dest.DestinationPicker(
+            thisPane = thisPaneDir ?: outDir,
+            otherPane = initialOutDir,
+            container = s.surface.copy(alpha = s.dialogAlpha),
+            text = s.text,
+            accent = s.accent,
+            onDismiss = { showExtraPicker = false },
+            onPick = { chosen ->
+                outDir = chosen
+                showExtraPicker = false
             },
         )
     }
@@ -616,6 +671,27 @@ fun ExtractArchiveDialog(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        if (enableExtraDestPicker) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (thisPaneDir != null) {
+                    TextButton(
+                        onClick = { outDir = thisPaneDir },
+                        modifier = Modifier.testTag("arc_extract_this_pane_btn"),
+                    ) {
+                        Text("Ke panel ini", color = s.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                TextButton(
+                    onClick = { showExtraPicker = true },
+                    modifier = Modifier.testTag("arc_extract_dest_picker_btn"),
+                ) {
+                    Text("Pilih tujuan…", color = s.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
                 value = if (intoSubfolder) folderName else outDir.name.ifEmpty { outDir.path },

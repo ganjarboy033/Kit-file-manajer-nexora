@@ -107,6 +107,9 @@ class NxThemeStore(context: Context) : ThemeSettings {
     override var syncWithWallpaper: Boolean by mutableStateOf(sp.getBoolean("v3_sync_wallpaper", false)); private set
     override var tooltipsEnabled: Boolean by mutableStateOf(sp.getBoolean("v3_tooltips", true)); private set
     override var skinRevision: Int by mutableIntStateOf(0); private set
+    override var autoApplySkin: Boolean by mutableStateOf(sp.getBoolean("v3_auto_apply_skin", false)); private set
+    override var extraDestPicker: Boolean by mutableStateOf(sp.getBoolean("v3_extra_dest", true)); private set
+    override var notifyOpFailure: Boolean by mutableStateOf(sp.getBoolean("v3_notify_fail", true)); private set
 
     // ------------------------------------------------------------------ perintah
     fun run(command: String): NxRunResult {
@@ -319,6 +322,9 @@ class NxThemeStore(context: Context) : ThemeSettings {
         archivePreviewEnabled = sp.getBoolean("v3_arc_preview", true)
         syncWithWallpaper = sp.getBoolean("v3_sync_wallpaper", false)
         tooltipsEnabled = sp.getBoolean("v3_tooltips", true)
+        autoApplySkin = sp.getBoolean("v3_auto_apply_skin", false)
+        extraDestPicker = sp.getBoolean("v3_extra_dest", true)
+        notifyOpFailure = sp.getBoolean("v3_notify_fail", true)
         SkinManager.clearIconCache()
         skinRevision++
         refreshSkins()
@@ -387,6 +393,9 @@ class NxThemeStore(context: Context) : ThemeSettings {
             "arc_preview" -> archivePreviewEnabled = value as Boolean
             "sync_wallpaper" -> syncWithWallpaper = value as Boolean
             "tooltips" -> tooltipsEnabled = value as Boolean
+            "auto_apply_skin" -> autoApplySkin = value as Boolean
+            "extra_dest" -> extraDestPicker = value as Boolean
+            "notify_fail" -> notifyOpFailure = value as Boolean
         }
         save()
     }
@@ -434,6 +443,9 @@ class NxThemeStore(context: Context) : ThemeSettings {
             putBoolean("v3_arc_preview", archivePreviewEnabled)
             putBoolean("v3_sync_wallpaper", syncWithWallpaper)
             putBoolean("v3_tooltips", tooltipsEnabled)
+            putBoolean("v3_auto_apply_skin", autoApplySkin)
+            putBoolean("v3_extra_dest", extraDestPicker)
+            putBoolean("v3_notify_fail", notifyOpFailure)
         }.apply()
     }
 

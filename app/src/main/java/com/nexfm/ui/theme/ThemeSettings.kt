@@ -83,4 +83,10 @@ interface ThemeSettings {
     val tooltipsEnabled: Boolean get() = true
     /** Counter revisi cache-busting untuk reload ikon skin ZIP secara instan. */
     val skinRevision: Int get() = 0
+    /** Terapkan skin otomatis saat membuka/membagikan file ZIP skin dari luar. Default OFF. */
+    val autoApplySkin: Boolean get() = false
+    /** Tampilkan tombol tujuan tambahan ('Ke panel ini' & 'Pilih tujuan…'). Default ON. */
+    val extraDestPicker: Boolean get() = true
+    /** Kirim notifikasi saat operasi file gagal (dengan dialog detail jika diblokir). Default ON. */
+    val notifyOpFailure: Boolean get() = true
 }

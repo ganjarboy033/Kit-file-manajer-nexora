@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -28,7 +29,34 @@
         <activity
             android:name=".Main"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity-alias
+            android:name=".ApplySkinAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/launcher_black"
+            android:label="@string/app_name"
+            android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity-alias>
 
         <activity-alias
             android:name=".LauncherJizeRibbon"
@@ -100,6 +128,71 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/launcher_gold"
+            android:label="@string/app_name"
+            android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAnimeClassic"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_anime_classic"
+            android:label="@string/app_name"
+            android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAnimeNeon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_anime_neon"
+            android:label="@string/app_name"
+            android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAnimeChibi"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_anime_chibi"
+            android:label="@string/app_name"
+            android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAnimeCyber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_anime_cyber"
+            android:label="@string/app_name"
+            android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAnimeGlass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_anime_glass"
             android:label="@string/app_name"
             android:targetActivity=".Main">
             <intent-filter>

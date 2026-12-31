@@ -207,10 +207,11 @@ fun TaskQueueSheet(
                                                 val sub = when {
                                                     task.status == TaskStatus.COMPLETED -> "Selesai"
                                                     task.status == TaskStatus.CANCELLED -> "Dibatalkan"
-                                                    task.status == TaskStatus.FAILED -> task.errorMessage ?: "Gagal"
+                                                    task.status == TaskStatus.FAILED -> task.errorMessage ?: "Gagal (${task.failedItems.size})"
                                                     task.status == TaskStatus.PAUSED -> "Dijeda · $pct%"
-                                                    task.currentItemName.isNotEmpty() -> task.currentItemName
-                                                    else -> task.kind.label
+                                                    else -> listOf(task.currentItemName.ifEmpty { task.kind.label }, task.speedText, task.etaText)
+                                                        .filter { it.isNotEmpty() }
+                                                        .joinToString(" · ")
                                                 }
                                                 Text(
                                                     sub,
@@ -221,6 +222,40 @@ fun TaskQueueSheet(
                                                 )
                                             }
                                             Text("$pct%", color = t.accent, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                        }
+
+                                        if (task.failedItems.isNotEmpty()) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(t.error.copy(alpha = 0.12f))
+                                                    .padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    "Daftar gagal (${task.failedItems.size}):",
+                                                    color = t.error,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                task.failedItems.take(5).forEach { f ->
+                                                    Text(
+                                                        "• $f",
+                                                        color = t.palette.text,
+                                                        fontSize = 10.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                if (task.failedItems.size > 5) {
+                                                    Text(
+                                                        "…dan ${task.failedItems.size - 5} item lainnya",
+                                                        color = t.palette.muted,
+                                                        fontSize = 10.sp,
+                                                    )
+                                                }
+                                            }
                                         }
 
                                         if (!task.isFinished) {

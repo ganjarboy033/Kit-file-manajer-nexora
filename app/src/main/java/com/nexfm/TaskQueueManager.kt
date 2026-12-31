@@ -34,6 +34,8 @@ data class BackgroundTask(
     var progress: Float = 0f, // 0f .. 1f
     var status: TaskStatus = TaskStatus.PENDING,
     var speedText: String = "",
+    var etaText: String = "",
+    var failedItems: List<String> = emptyList(),
     var errorMessage: String? = null,
     val canPause: Boolean = true,
     val canCancel: Boolean = true,
@@ -48,6 +50,7 @@ object TaskQueueManager {
     val tasks = mutableStateListOf<BackgroundTask>()
     var isSheetOpen by mutableStateOf(false)
     var isHiddenRunningOverlayVisible by mutableStateOf(false)
+    var pendingFailureReport by mutableStateOf<com.nexfm.dest.OpReport?>(null)
     private val cancelCallbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
 
     val activeRunningTask: BackgroundTask?
@@ -80,7 +83,15 @@ object TaskQueueManager {
         return task
     }
 
-    fun updateExternal(taskId: String, done: Int, total: Int, current: String, prog: Float, speed: String = "") {
+    fun updateExternal(
+        taskId: String,
+        done: Int,
+        total: Int,
+        current: String,
+        prog: Float,
+        speed: String = "",
+        eta: String = "",
+    ) {
         val idx = tasks.indexOfFirst { it.id == taskId }
         if (idx >= 0) {
             val t = tasks[idx]
@@ -90,11 +101,17 @@ object TaskQueueManager {
                 currentItemName = current,
                 progress = prog.coerceIn(0f, 1f),
                 speedText = speed,
+                etaText = eta,
             )
         }
     }
 
-    fun finishExternal(taskId: String, cancelled: Boolean = false, error: String? = null) {
+    fun finishExternal(
+        taskId: String,
+        cancelled: Boolean = false,
+        error: String? = null,
+        failedItems: List<String> = emptyList(),
+    ) {
         cancelCallbacks.remove(taskId)
         val idx = tasks.indexOfFirst { it.id == taskId }
         if (idx >= 0) {
@@ -102,11 +119,12 @@ object TaskQueueManager {
             tasks[idx] = t.copy(
                 status = when {
                     cancelled -> TaskStatus.CANCELLED
-                    error != null -> TaskStatus.FAILED
+                    error != null || failedItems.isNotEmpty() -> TaskStatus.FAILED
                     else -> TaskStatus.COMPLETED
                 },
-                progress = if (error == null && !cancelled) 1f else t.progress,
-                errorMessage = error,
+                progress = if (error == null && !cancelled && failedItems.isEmpty()) 1f else t.progress,
+                errorMessage = error ?: failedItems.firstOrNull(),
+                failedItems = failedItems,
             )
         }
         if (tasks.none { !it.isFinished }) {
@@ -198,6 +216,12 @@ object TaskQueueManager {
         if (tasks.none { !it.isFinished }) {
             isHiddenRunningOverlayVisible = false
         }
+    }
+
+    fun cancelAll() {
+        val activeIds = tasks.filter { !it.isFinished }.map { it.id }
+        activeIds.forEach { cancelTask(it) }
+        isHiddenRunningOverlayVisible = false
     }
 
     fun clearFinished() {

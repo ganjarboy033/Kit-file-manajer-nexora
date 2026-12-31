@@ -217,8 +217,21 @@ sealed interface ActiveModal {
         val confirmLabel: String = "Ya",
         val onConfirm: () -> Unit,
     ) : ActiveModal
-    data class CreateArchive(val sources: List<File>, val outDir: File) : ActiveModal
-    data class ExtractArchive(val paneIdx: Int, val file: File, val initialOutDir: File) : ActiveModal
+    data class CreateArchive(val sources: List<File>, val outDir: File, val thisPaneDir: File? = null) : ActiveModal
+    data class ExtractArchive(val paneIdx: Int, val file: File, val initialOutDir: File, val thisPaneDir: File? = null) : ActiveModal
+    data class ConflictPrompt(
+        val operation: String,
+        val destDir: File,
+        val conflictNames: List<String>,
+        val onChoice: (com.nexfm.engine.Conflict) -> Unit,
+    ) : ActiveModal
+    data class PickDestForTransfer(
+        val paneIdx: Int,
+        val files: List<File>,
+        val move: Boolean,
+        val thisPaneDir: File,
+        val otherPaneDir: File,
+    ) : ActiveModal
     data class ArchiveOversizeConfirm(val options: CreateOptions, val oversize: List<File>) : ActiveModal
     data class ArchiveTestReport(val report: TestReport) : ActiveModal
     data class ArchivePasswordPrompt(val paneIdx: Int, val archive: File, val errorHint: String? = null) : ActiveModal

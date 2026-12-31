@@ -92,6 +92,7 @@ class Edit : ComponentActivity() {
         var crlf: Boolean = false
         var dirty: Boolean = false
         var ro: Boolean = false
+        var streamMode: Boolean = false
         var cursor: Int = 0
         val undo = ArrayDeque<UndoEdit>()
         val redo = ArrayDeque<UndoEdit>()
@@ -183,17 +184,32 @@ class Edit : ComponentActivity() {
                                 IconButton(onClick = { keep(); showDrawer = !showDrawer }) {
                                     Icon(Icons.Rounded.Menu, "Daftar Tab", tint = tk.palette.text)
                                 }
-                                IconButton(onClick = { undoRedo(false) }) {
-                                    Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = tk.palette.text)
+                                val isStreamActive = tabs.getOrNull(current)?.streamMode == true
+                                IconButton(onClick = { undoRedo(false) }, enabled = !isStreamActive) {
+                                    Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = if (isStreamActive) tk.palette.muted.copy(alpha = 0.35f) else tk.palette.text)
                                 }
-                                IconButton(onClick = { undoRedo(true) }) {
-                                    Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = tk.palette.text)
+                                IconButton(onClick = { undoRedo(true) }, enabled = !isStreamActive) {
+                                    Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = if (isStreamActive) tk.palette.muted.copy(alpha = 0.35f) else tk.palette.text)
                                 }
-                                IconButton(onClick = { tab()?.let { save(it) } }) {
-                                    Icon(Icons.Rounded.Save, "Simpan", tint = tk.accent)
+                                IconButton(onClick = { tab()?.let { save(it) } }, enabled = !isStreamActive) {
+                                    Icon(Icons.Rounded.Save, "Simpan", tint = if (isStreamActive) tk.palette.muted.copy(alpha = 0.35f) else tk.accent)
                                 }
-                                IconButton(onClick = { activeModal = EditModal.LineMenu }) {
-                                    Icon(Icons.Rounded.EditNote, "Edit Baris", tint = tk.palette.text)
+                                IconButton(onClick = { activeModal = EditModal.LineMenu }, enabled = !isStreamActive) {
+                                    Icon(Icons.Rounded.EditNote, "Edit Baris", tint = if (isStreamActive) tk.palette.muted.copy(alpha = 0.35f) else tk.palette.text)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val cur = tab() ?: return@TextButton
+                                        if (cur.streamMode && cur.file.length() > 1048576L) {
+                                            toast("File > 1 MB wajib memakai mode Streaming")
+                                            return@TextButton
+                                        }
+                                        cur.streamMode = !cur.streamMode
+                                        tabTick++
+                                    },
+                                ) {
+                                    val isStream = tabs.getOrNull(current)?.streamMode == true
+                                    Text(if (isStream) "Penuh" else "Stream", color = tk.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 IconButton(onClick = { activeModal = EditModal.MainMenu }) {
                                     Icon(Icons.Rounded.MoreVert, "Menu", tint = tk.palette.text)
@@ -244,59 +260,71 @@ class Edit : ComponentActivity() {
                             }
                         }
 
+                        val activeTab = tabs.getOrNull(current)
                         val textArgb = tk.palette.text.toArgb()
+                        // Force recomposition when tabTick changes
+                        val _tick = tabTick
                         GlassSurface(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize().padding(10.dp),
-                                factory = { ctx ->
-                                    object : EditText(ctx) {
-                                        override fun onSelectionChanged(selStart: Int, selEnd: Int) {
-                                            super.onSelectionChanged(selStart, selEnd)
-                                            updateStatus()
-                                        }
-                                    }.apply {
-                                        gravity = Gravity.TOP or Gravity.START
-                                        typeface = Typeface.MONOSPACE
-                                        setBackgroundColor(AndroidColor.TRANSPARENT)
-                                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                                        addTextChangedListener(object : TextWatcher {
-                                            var pending: UndoEdit? = null
-                                            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
-                                                if (loading || replaying) return
-                                                pending = UndoEdit(start, s.subSequence(start, start + count).toString(), "")
-                                            }
-                                            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
-                                                val t = tab()
-                                                if (loading || t == null) return
-                                                val p = pending
-                                                if (!replaying && p != null) {
-                                                    val afterStr = s.subSequence(start, start + count).toString()
-                                                    if (afterStr != p.before) {
-                                                        t.undo.push(UndoEdit(p.at, p.before, afterStr))
-                                                        if (t.undo.size > 200) t.undo.removeLast()
-                                                        t.redo.clear()
-                                                        t.dirty = true
-                                                    }
-                                                }
+                            if (activeTab != null && activeTab.streamMode) {
+                                StreamingTextEditorPane(
+                                    file = activeTab.file,
+                                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                                    fontSizeSp = fontSize,
+                                    onStatus = { statusText = it },
+                                    onSaved = { toast("Tersimpan: ${activeTab.file.name}") },
+                                )
+                            } else {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxSize().padding(10.dp),
+                                    factory = { ctx ->
+                                        object : EditText(ctx) {
+                                            override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+                                                super.onSelectionChanged(selStart, selEnd)
                                                 updateStatus()
                                             }
-                                            override fun afterTextChanged(s: Editable) {}
-                                        })
-                                        editRef = this
-                                        applyTabToEdit(this)
-                                    }
-                                },
-                                update = { et ->
-                                    et.setTextColor(textArgb)
-                                    et.textSize = fontSize.toFloat()
-                                    et.setHorizontallyScrolling(!wrap)
-                                    val expected = tabTick
-                                    if (et.tag != expected) {
-                                        et.tag = expected
-                                        applyTabToEdit(et)
-                                    }
-                                },
-                            )
+                                        }.apply {
+                                            gravity = Gravity.TOP or Gravity.START
+                                            typeface = Typeface.MONOSPACE
+                                            setBackgroundColor(AndroidColor.TRANSPARENT)
+                                            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                                            addTextChangedListener(object : TextWatcher {
+                                                var pending: UndoEdit? = null
+                                                override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+                                                    if (loading || replaying) return
+                                                    pending = UndoEdit(start, s.subSequence(start, start + count).toString(), "")
+                                                }
+                                                override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+                                                    val t = tab()
+                                                    if (loading || t == null) return
+                                                    val p = pending
+                                                    if (!replaying && p != null) {
+                                                        val afterStr = s.subSequence(start, start + count).toString()
+                                                        if (afterStr != p.before) {
+                                                            t.undo.push(UndoEdit(p.at, p.before, afterStr))
+                                                            if (t.undo.size > 200) t.undo.removeLast()
+                                                            t.redo.clear()
+                                                            t.dirty = true
+                                                        }
+                                                    }
+                                                    updateStatus()
+                                                }
+                                                override fun afterTextChanged(s: Editable) {}
+                                            })
+                                            editRef = this
+                                            applyTabToEdit(this)
+                                        }
+                                    },
+                                    update = { et ->
+                                        et.setTextColor(textArgb)
+                                        et.textSize = fontSize.toFloat()
+                                        et.setHorizontallyScrolling(!wrap)
+                                        if (et.tag != _tick) {
+                                            et.tag = _tick
+                                            applyTabToEdit(et)
+                                        }
+                                    },
+                                )
+                            }
                         }
 
                         if (showFind) {
@@ -534,10 +562,18 @@ class Edit : ComponentActivity() {
 
     private fun readTab(t: Tab, forced: Charset?): Boolean {
         return try {
-            if (t.file.length() > 1048576) {
-                toast("File di atas 1 MB, terlalu berat untuk editor ini")
-                return false
+            if (t.file.length() > 1048576L) {
+                t.streamMode = true
+                t.text = ""
+                t.cs = forced ?: StandardCharsets.UTF_8
+                t.ro = false
+                t.dirty = false
+                t.undo.clear()
+                t.redo.clear()
+                toast("File besar (>1 MB) dibuka dalam mode Streaming")
+                return true
             }
+            t.streamMode = false
             val data = ByteArray(t.file.length().toInt())
             DataInputStream(FileInputStream(t.file)).use { it.readFully(data) }
             t.cs = forced ?: StandardCharsets.UTF_8
@@ -566,6 +602,7 @@ class Edit : ComponentActivity() {
 
     private fun keep() {
         val t = tab() ?: return
+        if (t.streamMode) return
         val et = editRef ?: return
         t.text = et.text.toString()
         t.cursor = maxOf(0, et.selectionStart)
@@ -619,6 +656,7 @@ class Edit : ComponentActivity() {
     }
 
     private fun save(t: Tab) {
+        if (t.streamMode) { toast("Gunakan tombol Simpan di bilah Streaming"); return }
         if (t.ro) { toast("Mode hanya baca"); return }
         keep()
         if (writeTab(t, t.file)) {
@@ -647,8 +685,8 @@ class Edit : ComponentActivity() {
 
     private fun insertText(s: String) {
         val t = tab() ?: return
+        if (t.streamMode || t.ro) return
         val et = editRef ?: return
-        if (t.ro) return
         val a = maxOf(0, et.selectionStart)
         val z = maxOf(0, et.selectionEnd)
         et.text.replace(minOf(a, z), maxOf(a, z), s)
@@ -656,10 +694,11 @@ class Edit : ComponentActivity() {
 
     private fun undoRedo(redo: Boolean) {
         val t = tab() ?: return
+        if (t.streamMode || t.ro) return
         val et = editRef ?: return
         val from = if (redo) t.redo else t.undo
         val to = if (redo) t.undo else t.redo
-        if (t.ro || from.isEmpty()) return
+        if (from.isEmpty()) return
         val e = from.pop()
         val old = if (redo) e.before else e.after
         val neu = if (redo) e.after else e.before

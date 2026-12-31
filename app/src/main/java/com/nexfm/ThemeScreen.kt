@@ -868,6 +868,24 @@ fun ThemeScreen(
                         checked = store.fastEngineParallel,
                         onCheckedChange = { store.setV3Setting("fast_engine", it) },
                     )
+                    CompactSettingsToggleRow(
+                        title = "Pilihan tujuan tambahan",
+                        subtitle = "Tampilkan tombol 'Ke panel ini' & 'Pilih tujuan…' di dialog Ekstrak, Salin, Pindah & Arsip",
+                        checked = store.extraDestPicker,
+                        onCheckedChange = { store.setV3Setting("extra_dest", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Notifikasi operasi gagal",
+                        subtitle = "Kirim notifikasi & simpan log detail bila operasi file gagal (dialog tampil jika diblokir)",
+                        checked = store.notifyOpFailure,
+                        onCheckedChange = { store.setV3Setting("notify_fail", it) },
+                    )
+                    CompactSettingsToggleRow(
+                        title = "Terapkan skin otomatis",
+                        subtitle = "Langsung pasang skin ZIP saat dibuka/dibagikan dari luar; jika mati tampilkan konfirmasi",
+                        checked = store.autoApplySkin,
+                        onCheckedChange = { store.setV3Setting("auto_apply_skin", it) },
+                    )
                 }
             }
         }

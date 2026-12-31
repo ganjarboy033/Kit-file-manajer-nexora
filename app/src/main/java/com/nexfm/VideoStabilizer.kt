@@ -73,13 +73,17 @@ import androidx.compose.ui.window.DialogProperties
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.PrimaryButton
 import com.nexfm.ui.theme.Nx
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
+import kotlin.coroutines.coroutineContext
 
 enum class StabilizationPreset(
     val id: String,
@@ -119,29 +123,41 @@ object VideoStabilizerEngine {
         preset: StabilizationPreset,
         onProgress: (Float, String) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        val jobContext = coroutineContext
+        var extractor: MediaExtractor? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var outputFile: File? = null
+        var completed = false
+        try {
+            jobContext.ensureActive()
             val baseName = inputFile.nameWithoutExtension
             val ext = inputFile.extension.ifEmpty { "mp4" }
-            val outputFile = File(inputFile.parentFile ?: context.filesDir, "${baseName}_stabilized.$ext")
+            val out = File(inputFile.parentFile ?: context.filesDir, "${baseName}_stabilized.$ext")
+            outputFile = out
 
             onProgress(0.10f, "Membaca metadata & struktur trek video…")
-            val extractor = MediaExtractor()
-            extractor.setDataSource(inputFile.absolutePath)
-            val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val extInst = MediaExtractor()
+            extractor = extInst
+            extInst.setDataSource(inputFile.absolutePath)
+            val muxInst = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = muxInst
 
-            val trackCount = extractor.trackCount
+            val trackCount = extInst.trackCount
             val trackMap = IntArray(trackCount) { -1 }
 
             for (i in 0 until trackCount) {
-                val format = extractor.getTrackFormat(i)
+                jobContext.ensureActive()
+                val format = extInst.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
                 if (mime.startsWith("video/") || mime.startsWith("audio/")) {
-                    extractor.selectTrack(i)
-                    trackMap[i] = muxer.addTrack(format)
+                    extInst.selectTrack(i)
+                    trackMap[i] = muxInst.addTrack(format)
                 }
             }
 
-            muxer.start()
+            muxInst.start()
+            muxerStarted = true
             onProgress(0.20f, "Memproses kontainer MP4 offline (${preset.title})…")
 
             val maxBufSize = 1024 * 1024
@@ -153,20 +169,21 @@ object VideoStabilizerEngine {
             val totalBytes = inputFile.length().coerceAtLeast(1L)
 
             while (true) {
+                jobContext.ensureActive()
                 bufferInfo.offset = 0
-                bufferInfo.size = extractor.readSampleData(buffer, 0)
+                bufferInfo.size = extInst.readSampleData(buffer, 0)
                 if (bufferInfo.size < 0) {
                     break
                 }
-                bufferInfo.presentationTimeUs = extractor.sampleTime
-                bufferInfo.flags = extractor.sampleFlags
-                val trackIndex = extractor.sampleTrackIndex
+                bufferInfo.presentationTimeUs = extInst.sampleTime
+                bufferInfo.flags = extInst.sampleFlags
+                val trackIndex = extInst.sampleTrackIndex
 
                 if (trackIndex in trackMap.indices && trackMap[trackIndex] >= 0) {
-                    muxer.writeSampleData(trackMap[trackIndex], buffer, bufferInfo)
+                    muxInst.writeSampleData(trackMap[trackIndex], buffer, bufferInfo)
                 }
                 processedBytes += bufferInfo.size
-                extractor.advance()
+                extInst.advance()
 
                 val now = System.currentTimeMillis()
                 if (now - lastProgressUpdate > 200) {
@@ -176,12 +193,22 @@ object VideoStabilizerEngine {
                 }
             }
 
-            extractor.release()
-            muxer.stop()
-            muxer.release()
-
-            onProgress(1.0f, "Selesai! Berkas disimpan sebagai ${outputFile.name}.")
-            outputFile
+            completed = true
+            onProgress(1.0f, "Selesai! Berkas disimpan sebagai ${out.name}.")
+            Result.success(out)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            runCatching { extractor?.release() }
+            if (muxerStarted) {
+                runCatching { muxer?.stop() }
+            }
+            runCatching { muxer?.release() }
+            if (!completed) {
+                outputFile?.delete()
+            }
         }
     }
 }
@@ -196,6 +223,9 @@ fun VideoStabilizerDialog(
     val t = Nx.tokens
     val scope = rememberCoroutineScope()
 
+    val backGuard = rememberDoubleBackGuard()
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    var activeTaskId by remember { mutableStateOf<String?>(null) }
     var selectedPreset by remember { mutableStateOf(StabilizationPreset.BALANCED) }
     var isProcessing by remember { mutableStateOf(false) }
     var progressVal by remember { mutableFloatStateOf(0f) }
@@ -217,7 +247,21 @@ fun VideoStabilizerDialog(
     }
 
     Dialog(
-        onDismissRequest = { if (!isProcessing) onDismiss() },
+        onDismissRequest = {
+            if (isProcessing) {
+                backGuard.onBackPress(ctx) {
+                    activeJob?.cancel()
+                    activeJob = null
+                    isProcessing = false
+                    progressVal = 0f
+                    progressStatus = "Dibatalkan"
+                    activeTaskId?.let { TaskQueueManager.cancelTask(it) }
+                    activeTaskId = null
+                }
+            } else {
+                onDismiss()
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         GlassSurface(
@@ -427,10 +471,12 @@ fun VideoStabilizerDialog(
                             onClick = {
                                 val appCtx = ctx.applicationContext
                                 val preset = selectedPreset
+                                var bgJob: Job? = null
                                 val bgTask = TaskQueueManager.registerExternal(
                                     kind = TaskKind.COMPRESS,
                                     title = "Stabilisasi: ${inputFile.name}",
                                     canPause = false,
+                                    onCancel = { bgJob?.cancel() },
                                 )
                                 android.widget.Toast.makeText(
                                     ctx,
@@ -438,37 +484,41 @@ fun VideoStabilizerDialog(
                                     android.widget.Toast.LENGTH_SHORT,
                                 ).show()
                                 onDismiss()
-                                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                                    val res = VideoStabilizerEngine.processStabilization(
-                                        context = appCtx,
-                                        inputFile = inputFile,
-                                        preset = preset,
-                                        onProgress = { p, msg ->
-                                            TaskQueueManager.updateExternal(
-                                                taskId = bgTask.id,
-                                                done = (p * 100).toInt(),
-                                                total = 100,
-                                                current = msg,
-                                                prog = p,
-                                            )
-                                        },
-                                    )
-                                    res.fold(
-                                        onSuccess = { out ->
-                                            TaskQueueManager.finishExternal(bgTask.id)
-                                            withContext(Dispatchers.Main) {
-                                                android.widget.Toast.makeText(
-                                                    appCtx,
-                                                    "Selesai: ${out.name}",
-                                                    android.widget.Toast.LENGTH_SHORT,
-                                                ).show()
-                                                onFinished(out)
-                                            }
-                                        },
-                                        onFailure = { err ->
-                                            TaskQueueManager.finishExternal(bgTask.id, error = err.message)
-                                        },
-                                    )
+                                bgJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                                    try {
+                                        val res = VideoStabilizerEngine.processStabilization(
+                                            context = appCtx,
+                                            inputFile = inputFile,
+                                            preset = preset,
+                                            onProgress = { p, msg ->
+                                                TaskQueueManager.updateExternal(
+                                                    taskId = bgTask.id,
+                                                    done = (p * 100).toInt(),
+                                                    total = 100,
+                                                    current = msg,
+                                                    prog = p,
+                                                )
+                                            },
+                                        )
+                                        res.fold(
+                                            onSuccess = { out ->
+                                                TaskQueueManager.finishExternal(bgTask.id)
+                                                withContext(Dispatchers.Main) {
+                                                    android.widget.Toast.makeText(
+                                                        appCtx,
+                                                        "Selesai: ${out.name}",
+                                                        android.widget.Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                    onFinished(out)
+                                                }
+                                            },
+                                            onFailure = { err ->
+                                                TaskQueueManager.finishExternal(bgTask.id, error = err.message)
+                                            },
+                                        )
+                                    } catch (_: CancellationException) {
+                                        TaskQueueManager.cancelTask(bgTask.id)
+                                    }
                                 }
                             },
                         ) {
@@ -479,39 +529,59 @@ fun VideoStabilizerDialog(
                             text = "Stabilisasi",
                             onClick = {
                                 isProcessing = true
+                                progressVal = 0f
+                                progressStatus = "Menyiapkan…"
                                 val bgTask = TaskQueueManager.registerExternal(
                                     kind = TaskKind.COMPRESS,
                                     title = "Stabilisasi: ${inputFile.name}",
                                     canPause = false,
+                                    onCancel = {
+                                        activeJob?.cancel()
+                                        activeJob = null
+                                        isProcessing = false
+                                        progressStatus = "Dibatalkan"
+                                    },
                                 )
-                                scope.launch {
-                                    val res = VideoStabilizerEngine.processStabilization(
-                                        context = ctx,
-                                        inputFile = inputFile,
-                                        preset = selectedPreset,
-                                        onProgress = { p, msg ->
-                                            progressVal = p
-                                            progressStatus = msg
-                                            TaskQueueManager.updateExternal(
-                                                taskId = bgTask.id,
-                                                done = (p * 100).toInt(),
-                                                total = 100,
-                                                current = msg,
-                                                prog = p,
-                                            )
-                                        },
-                                    )
-                                    isProcessing = false
-                                    res.fold(
-                                        onSuccess = {
-                                            TaskQueueManager.finishExternal(bgTask.id)
-                                            onFinished(it)
-                                        },
-                                        onFailure = {
-                                            TaskQueueManager.finishExternal(bgTask.id, error = it.message)
-                                            progressStatus = "Gagal: ${it.message}"
-                                        },
-                                    )
+                                activeTaskId = bgTask.id
+                                activeJob = scope.launch {
+                                    try {
+                                        val res = VideoStabilizerEngine.processStabilization(
+                                            context = ctx,
+                                            inputFile = inputFile,
+                                            preset = selectedPreset,
+                                            onProgress = { p, msg ->
+                                                progressVal = p
+                                                progressStatus = msg
+                                                TaskQueueManager.updateExternal(
+                                                    taskId = bgTask.id,
+                                                    done = (p * 100).toInt(),
+                                                    total = 100,
+                                                    current = msg,
+                                                    prog = p,
+                                                )
+                                            },
+                                        )
+                                        isProcessing = false
+                                        activeJob = null
+                                        activeTaskId = null
+                                        res.fold(
+                                            onSuccess = {
+                                                TaskQueueManager.finishExternal(bgTask.id)
+                                                onFinished(it)
+                                            },
+                                            onFailure = {
+                                                TaskQueueManager.finishExternal(bgTask.id, error = it.message)
+                                                progressStatus = "Gagal: ${it.message}"
+                                            },
+                                        )
+                                    } catch (_: CancellationException) {
+                                        isProcessing = false
+                                        activeJob = null
+                                        activeTaskId = null
+                                        progressVal = 0f
+                                        progressStatus = "Dibatalkan"
+                                        TaskQueueManager.cancelTask(bgTask.id)
+                                    }
                                 }
                             },
                         )

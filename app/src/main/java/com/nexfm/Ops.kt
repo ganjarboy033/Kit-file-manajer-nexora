@@ -365,6 +365,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
     var onOpenVideo: ((File) -> Unit)? = null
     var onLaunchIntent: ((Intent) -> Unit)? = null
     var onRequestSafTree: ((String, Intent) -> Unit)? = null
+    var onNotifyFailure: ((com.nexfm.dest.OpReport) -> Unit)? = null
+    private var activeOpJob: Job? = null
 
     init {
         removeRecursive(File(ctx.cacheDir, "open"))
@@ -516,7 +518,54 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun cancelBusy() {
         cancelFlag.set(true)
+        activeOpJob?.cancel()
         sizeAnalyzeJob?.cancel()
+    }
+
+    fun cancelSearch() {
+        searchCancelFlag.set(true)
+        searchJob?.cancel()
+        _ui.update { state ->
+            val updatedModal = (state.modal as? ActiveModal.SearchResults)?.copy(scanning = false) ?: state.modal
+            val updatedLast = state.lastSearch?.copy(scanning = false)
+            state.copy(modal = updatedModal, lastSearch = updatedLast)
+        }
+    }
+
+    fun cancelFolderSizes() {
+        sizeAnalyzeJob?.cancel()
+        _ui.update { state ->
+            val updatedModal = (state.modal as? ActiveModal.FolderSizes)?.copy(calculating = false) ?: state.modal
+            state.copy(modal = updatedModal)
+        }
+    }
+
+    fun cancelProperties() {
+        propJob?.cancel()
+        _ui.update { state ->
+            val updatedModal = (state.modal as? ActiveModal.Properties)?.copy(counting = false) ?: state.modal
+            state.copy(modal = updatedModal)
+        }
+    }
+
+    fun hasAnyRunningProcess(): Boolean {
+        val st = _ui.value
+        val modal = st.modal
+        val modalRunning = (modal is ActiveModal.SearchResults && modal.scanning) ||
+            (modal is ActiveModal.FolderSizes && modal.calculating) ||
+            (modal is ActiveModal.Properties && modal.counting)
+        return st.busy != null ||
+            TaskQueueManager.activeCount > 0 ||
+            modalRunning ||
+            st.lastSearch?.scanning == true
+    }
+
+    fun cancelAllRunningTasks() {
+        cancelBusy()
+        cancelSearch()
+        cancelFolderSizes()
+        cancelProperties()
+        TaskQueueManager.cancelAll()
     }
 
     fun minimizeBusy() {
@@ -2275,6 +2324,80 @@ class Ops(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(modal = initial, lastSearch = initial) }
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val useStreamEngine = !searchZip && !(useWildcard && (rawQ.contains('*') || rawQ.contains('?')))
+            if (useStreamEngine) {
+                val results = ArrayList<FileItem>()
+                val seenPaths = HashSet<String>()
+                var scanned = 0
+                var lastTick = 0L
+                val rootCanon = runCatching { root.canonicalPath }.getOrDefault(root.absolutePath)
+                try {
+                    com.nexfm.engine.SearchEngine.search(
+                        root = root,
+                        query = rawQ,
+                        inContent = searchContent,
+                        ignoreCase = true,
+                    ).collect { hit ->
+                        if (searchCancelFlag.get()) throw kotlinx.coroutines.CancellationException("Dibatalkan")
+                        val f = hit.file
+                        val path = f.path
+                        if (path.contains("/$TRASH/") || f.name == TRASH) return@collect
+                        if (!includeHidden && f.name.startsWith(".")) return@collect
+                        if (!includeSubdirs) {
+                            val parentCanon = runCatching { f.parentFile?.canonicalPath }.getOrNull()
+                            if (f.absolutePath != root.absolutePath && parentCanon != rootCanon) return@collect
+                        }
+                        if (f.isDirectory) scanned++
+                        if (seenPaths.add(path)) {
+                            results.add(
+                                FileItem(
+                                    name = if (hit.line > 0) "${f.name} (:${hit.line})" else f.name,
+                                    file = f,
+                                    dir = f.isDirectory,
+                                    size = if (f.isDirectory) 0L else f.length(),
+                                    time = f.lastModified(),
+                                ),
+                            )
+                        }
+                        val now = System.currentTimeMillis()
+                        if (now - lastTick >= 120L) {
+                            lastTick = now
+                            val snap = results.toList()
+                            val dirsNow = scanned.coerceAtLeast(1)
+                            withContext(Dispatchers.Main) {
+                                _ui.update { st ->
+                                    val fs = st.lastSearch?.isFullscreen ?: false
+                                    val next = ActiveModal.SearchResults(root, rawQ, snap, scanning = true, scannedDirs = dirsNow, progress = 0.5f, isFullscreen = fs)
+                                    st.copy(
+                                        lastSearch = next,
+                                        modal = if (st.modal is ActiveModal.SearchResults) next else st.modal,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } catch (_: kotlinx.coroutines.CancellationException) {
+                    AppLog.w("Search", "Pencarian dibatalkan: '$rawQ'")
+                } catch (e: Exception) {
+                    AppLog.e("Search", "Error SearchEngine '$rawQ'", e)
+                }
+                val finalList = results.sortedWith(compareBy<FileItem> { !it.dir }.thenBy { it.name.lowercase() })
+                val finalDirs = scanned.coerceAtLeast(1)
+                AppLog.i("Search", "Selesai (stream) '$rawQ': ${finalList.size} hasil, $finalDirs folder")
+                withContext(Dispatchers.Main) {
+                    _ui.update { st ->
+                        val fs = st.lastSearch?.isFullscreen ?: false
+                        val doneState = ActiveModal.SearchResults(root, rawQ, finalList, scanning = false, scannedDirs = finalDirs, progress = 1f, isFullscreen = fs)
+                        st.copy(
+                            lastSearch = doneState,
+                            modal = if (st.modal is ActiveModal.SearchResults) doneState else st.modal,
+                        )
+                    }
+                    if (finalList.isEmpty() && !searchCancelFlag.get()) toast("Tidak ditemukan")
+                }
+                return@launch
+            }
+
             val foundQueue = ConcurrentLinkedQueue<FileItem>()
             val visited = ConcurrentHashMap.newKeySet<String>()
             val scannedDirs = AtomicInteger(0)
@@ -2539,9 +2662,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun promptCreateArchive(paneIdx: Int, files: List<File>) {
         if (files.isEmpty()) return
-        val outDir = panes[oppositeIdx(paneIdx)].dir
+        val thisDir = panes.getOrNull(paneIdx)?.dir
+        val outDir = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: thisDir ?: return
         clearSelection(paneIdx)
-        _ui.update { it.copy(modal = ActiveModal.CreateArchive(files, outDir)) }
+        _ui.update { it.copy(modal = ActiveModal.CreateArchive(files, outDir, thisPaneDir = thisDir)) }
     }
 
     fun startCreateArchive(options: CreateOptions, skipOversizeCheck: Boolean = false) {
@@ -2557,6 +2681,20 @@ class Ops(app: Application) : AndroidViewModel(app) {
         NexFmArchiveTaskRunner.submit("Buat Arsip: ${options.name}") { onProgress ->
             val reports = try {
                 ArchiveCreator.create(options, onProgress)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val report = com.nexfm.dest.OpReport(
+                    operation = "Buat Arsip",
+                    source = "${options.sources.size} item",
+                    destination = options.outDir.absolutePath,
+                    ok = 0,
+                    failed = listOf("${options.name}.${options.format.ext}: ${e.message ?: "error"}"),
+                )
+                withContext(Dispatchers.Main) {
+                    onNotifyFailure?.invoke(report)
+                }
+                throw e
             } finally {
                 options.wipePassword()
             }
@@ -2573,6 +2711,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
                             volumes = reports.sumOf { it.volumes },
                             bytes = reports.sumOf { it.bytes },
                             errors = reports.flatMap { it.errors },
+                        )
+                    }
+                    if (merged.errors.isNotEmpty()) {
+                        onNotifyFailure?.invoke(
+                            com.nexfm.dest.OpReport(
+                                operation = "Buat Arsip",
+                                source = "${options.sources.size} item",
+                                destination = options.outDir.absolutePath,
+                                ok = merged.files,
+                                failed = merged.errors,
+                            ),
                         )
                     }
                     _ui.update { it.copy(modal = ActiveModal.ArchiveTestReport(merged)) }
@@ -2887,167 +3036,124 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun promptPickDest(paneIdx: Int, files: List<File>, move: Boolean) {
+        val thisDir = panes.getOrNull(paneIdx)?.dir ?: return
+        val otherDir = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: thisDir
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.PickDestForTransfer(
+                    paneIdx = paneIdx,
+                    files = files,
+                    move = move,
+                    thisPaneDir = thisDir,
+                    otherPaneDir = otherDir,
+                ),
+            )
+        }
+    }
+
     fun copyOrMove(paneIdx: Int, files: List<File>, move: Boolean) {
         val dstPane = panes[oppositeIdx(paneIdx)]
-        dismissModal()
-        clearSelection(paneIdx)
         if (dstPane.zip != null) {
             val zip = dstPane.zip!!
+            dismissModal()
+            clearSelection(paneIdx)
             runJob(if (move) "Memindahkan ke arsip" else "Menambah ke arsip") {
                 addFilesToZip(zip, dstPane.prefix, files, move)
                 dstPane.index = null
             }
             return
         }
-        val target = dstPane.dir
+        copyOrMoveTo(paneIdx, files, move, dstPane.dir)
+    }
+
+    fun copyOrMoveTo(
+        paneIdx: Int,
+        files: List<File>,
+        move: Boolean,
+        target: File,
+        forcedConflict: com.nexfm.engine.Conflict? = null,
+    ) {
+        if (files.isEmpty()) return
+        val sameDirCopy = !move && files.any { it.parentFile?.canonicalPath == target.canonicalPath }
+        val resolvedConflict = when {
+            forcedConflict != null -> forcedConflict
+            sameDirCopy -> com.nexfm.engine.Conflict.KEEP_BOTH
+            else -> {
+                val conflicts = files.filter { f ->
+                    val existing = File(target, f.name)
+                    existing.exists() && (!move || existing.canonicalPath != f.canonicalPath)
+                }.map { it.name }
+                if (conflicts.isNotEmpty()) {
+                    _ui.update {
+                        it.copy(
+                            modal = ActiveModal.ConflictPrompt(
+                                operation = if (move) "Pindah" else "Salin",
+                                destDir = target,
+                                conflictNames = conflicts,
+                                onChoice = { choice ->
+                                    copyOrMoveTo(paneIdx, files, move, target, forcedConflict = choice)
+                                },
+                            ),
+                        )
+                    }
+                    return
+                }
+                com.nexfm.engine.Conflict.KEEP_BOTH
+            }
+        }
+
+        dismissModal()
+        clearSelection(paneIdx)
         val actionTitle = if (move) "Memindahkan" else "Menyalin"
+        val opLabel = if (move) "Pindah" else "Salin"
+        val srcSummary = if (files.size == 1) files.first().name else "${files.size} item"
+        var opResult: com.nexfm.engine.OpResult? = null
         runJob(actionTitle) {
-            val pendingCopy = mutableListOf<Pair<File, File>>()
-            val fastMoved = mutableListOf<File>()
-            val totalRoot = files.size.coerceAtLeast(1)
-            for ((idxRoot, src) in files.withIndex()) {
-                if (cancelFlag.get()) throw IOException("Dibatalkan")
-                if (move && target == src.parentFile) continue
-                if (src.isDirectory && inside(target, src)) throw IOException("Tidak bisa ke dalam folder itu sendiri")
-                val out = unique(File(target, src.name))
-                if (move && src.renameTo(out)) {
-                    fastMoved += src
+            val startMs = System.currentTimeMillis()
+            var lastUiMs = 0L
+            val onProg: (com.nexfm.engine.Progress) -> Unit = { p ->
+                val now = System.currentTimeMillis()
+                if (now - lastUiMs >= 80L || (p.total > 0L && p.done >= p.total)) {
+                    lastUiMs = now
                     updateBusy(
                         BusyState(
                             title = actionTitle,
-                            currentItem = src.name,
-                            doneItems = idxRoot + 1,
-                            totalItems = totalRoot,
+                            currentItem = p.name,
+                            doneBytes = p.done,
+                            totalBytes = p.total,
+                            doneItems = 0,
+                            totalItems = files.size,
+                            speedBps = p.bytesPerSec,
+                            etaSeconds = p.etaSec,
                         ),
                     )
-                    continue
                 }
-                pendingCopy += src to out
             }
-            if (pendingCopy.isEmpty()) return@runJob
-
-            val dirsToCreate = ArrayList<File>()
-            val copyTasks = ArrayList<FastEngine.CopyTask>()
-            val scanBytes = AtomicLong(0L)
-            val scanFolders = AtomicInteger(0)
-            val scanFiles = AtomicInteger(0)
-            var lastScanTick = 0L
-
-            for ((srcIdx, pair) in pendingCopy.withIndex()) {
-                val (src, dst) = pair
-                FastEngine.collectCopyPlan(
-                    src = src,
-                    dst = dst,
-                    saf = saf,
-                    cancelFlag = cancelFlag,
-                    dirsOut = dirsToCreate,
-                    filesOut = copyTasks,
-                    onCounted = { fc, dc, bytes ->
-                        val now = System.currentTimeMillis()
-                        if (now - lastScanTick >= 100L) {
-                            lastScanTick = now
-                            updateBusy(
-                                BusyState(
-                                    title = "$actionTitle (menghitung…)",
-                                    currentItem = src.name,
-                                    totalBytes = bytes,
-                                    totalItems = fc,
-                                    countingPhase = true,
-                                    scannedFolders = dc,
-                                    scannedFiles = fc,
-                                    progressOverride = (srcIdx.toFloat() / pendingCopy.size.coerceAtLeast(1)).coerceIn(0f, 0.99f),
-                                ),
-                            )
-                        }
-                    },
-                    bytesAcc = scanBytes,
-                    foldersAcc = scanFolders,
-                    filesAcc = scanFiles,
+            val res = if (move) {
+                com.nexfm.engine.FileOpsEngine.move(files, target, resolvedConflict, onProg)
+            } else {
+                com.nexfm.engine.FileOpsEngine.copy(files, target, resolvedConflict, onProg)
+            }
+            opResult = res
+            if (res.failed.isNotEmpty()) {
+                val report = com.nexfm.dest.OpReport(
+                    operation = opLabel,
+                    source = srcSummary,
+                    destination = target.absolutePath,
+                    ok = res.ok,
+                    skipped = res.skipped,
+                    failed = res.failed,
                 )
-            }
-
-            for (d in dirsToCreate) {
-                if (cancelFlag.get()) throw IOException("Dibatalkan")
-                if (!(saf.mkdir(d) || d.isDirectory)) throw IOException("Tidak bisa membuat ${d.name}")
-            }
-
-            val totalBytes = scanBytes.get()
-            val totalItems = copyTasks.size
-            val doneBytes = AtomicLong(0L)
-            val doneItems = AtomicInteger(0)
-            val currentName = java.util.concurrent.atomic.AtomicReference("")
-            val startMs = System.currentTimeMillis()
-
-            updateBusy(
-                BusyState(
-                    title = actionTitle,
-                    currentItem = copyTasks.firstOrNull()?.src?.name ?: "",
-                    doneBytes = 0L,
-                    totalBytes = totalBytes,
-                    doneItems = 0,
-                    totalItems = totalItems,
-                ),
-            )
-
-            coroutineScope {
-                val q = Channel<FastEngine.CopyTask>(Channel.UNLIMITED)
-                copyTasks.forEach { q.trySend(it) }
-                q.close()
-
-                val ticker = launch(Dispatchers.Main) {
-                    while (isActive && !cancelFlag.get() && doneItems.get() < totalItems) {
-                        val db = doneBytes.get()
-                        val elapsedMs = maxOf(1L, System.currentTimeMillis() - startMs)
-                        val speed = (db * 1000L) / elapsedMs
-                        val eta = if (speed > 0L && totalBytes > db) (totalBytes - db) / speed else -1L
-                        updateBusy(
-                            BusyState(
-                                title = actionTitle,
-                                currentItem = currentName.get(),
-                                doneBytes = db,
-                                totalBytes = totalBytes,
-                                doneItems = doneItems.get(),
-                                totalItems = totalItems,
-                                speedBps = speed,
-                                etaSeconds = eta,
-                            ),
-                        )
-                        delay(100L)
-                    }
+                activeTaskQueueId?.let { tid ->
+                    TaskQueueManager.finishExternal(tid, failedItems = res.failed)
                 }
-
-                val workers = List(3.coerceAtMost(maxOf(1, totalItems))) {
-                    launch(Dispatchers.IO) {
-                        for (task in q) {
-                            if (cancelFlag.get()) break
-                            currentName.set(task.src.name)
-                            FastEngine.copySingleFileFast(task.src, task.dst, saf, cancelFlag) { delta ->
-                                doneBytes.addAndGet(delta)
-                            }
-                            doneItems.incrementAndGet()
-                        }
-                    }
+                withContext(Dispatchers.Main) {
+                    onNotifyFailure?.invoke(report)
                 }
-                workers.forEach { it.join() }
-                ticker.cancel()
-            }
-
-            if (cancelFlag.get()) throw IOException("Dibatalkan")
-            updateBusy(
-                BusyState(
-                    title = actionTitle,
-                    currentItem = "Menyelesaikan…",
-                    doneBytes = totalBytes,
-                    totalBytes = totalBytes,
-                    doneItems = totalItems,
-                    totalItems = totalItems,
-                    progressOverride = 1f,
-                ),
-            )
-            if (move) {
-                for ((src, _) in pendingCopy) {
-                    if (cancelFlag.get()) break
-                    if (!removeRecursive(src)) throw IOException("Sudah disalin ke tujuan, tapi sumber gagal dihapus: ${src.path}")
+            } else if (res.skipped.isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    toast("$actionTitle selesai: ${res.ok} ok, ${res.skipped.size} dilewati")
                 }
             }
         }
@@ -3217,7 +3323,8 @@ class Ops(app: Application) : AndroidViewModel(app) {
     }
 
     fun promptExtractTo(paneIdx: Int, file: File) {
-        val target = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: panes.getOrNull(paneIdx)?.dir ?: return
+        val thisDir = panes.getOrNull(paneIdx)?.dir
+        val target = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: thisDir ?: return
         clearSelection(paneIdx)
         _ui.update {
             it.copy(
@@ -3225,6 +3332,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                     paneIdx = paneIdx,
                     file = file,
                     initialOutDir = target,
+                    thisPaneDir = thisDir,
                 ),
             )
         }
@@ -3306,8 +3414,17 @@ class Ops(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 } else {
-                    withContext(Dispatchers.Main) {
-                        if (!checkCancel()) {
+                    val cancelled = checkCancel() || e is kotlinx.coroutines.CancellationException
+                    if (!cancelled) {
+                        val report = com.nexfm.dest.OpReport(
+                            operation = "Ekstrak",
+                            source = file.absolutePath,
+                            destination = outDir.absolutePath,
+                            ok = doneCount,
+                            failed = listOf("${file.name}: ${e.message ?: "error"}"),
+                        )
+                        withContext(Dispatchers.Main) {
+                            onNotifyFailure?.invoke(report)
                             toast("Gagal ekstrak: ${e.message ?: "error"}")
                         }
                     }
@@ -3593,41 +3710,22 @@ class Ops(app: Application) : AndroidViewModel(app) {
     fun erasePermanent(files: List<File>) {
         dismissModal()
         runJob("Menghapus") {
-            val fail = AtomicInteger(0)
-            val done = AtomicInteger(0)
-            val total = files.size
-            coroutineScope {
-                val q = Channel<File>(Channel.UNLIMITED)
-                files.forEach { q.trySend(it) }
-                q.close()
-                val workers = List(3.coerceAtMost(maxOf(1, total))) {
-                    launch(Dispatchers.IO) {
-                        for (f in q) {
-                            if (cancelFlag.get()) break
-                            updateBusy(
-                                BusyState(
-                                    title = "Menghapus permanen",
-                                    currentItem = f.name,
-                                    doneItems = done.get(),
-                                    totalItems = total,
-                                ),
-                            )
-                            if (!removeRecursive(f)) fail.incrementAndGet()
-                            val d = done.incrementAndGet()
-                            updateBusy(
-                                BusyState(
-                                    title = "Menghapus permanen",
-                                    currentItem = f.name,
-                                    doneItems = d,
-                                    totalItems = total,
-                                ),
-                            )
-                        }
-                    }
+            val res = com.nexfm.engine.FileOpsEngine.delete(files)
+            if (res.failed.isNotEmpty()) {
+                val report = com.nexfm.dest.OpReport(
+                    operation = "Hapus Permanen",
+                    source = if (files.size == 1) files.first().name else "${files.size} item",
+                    destination = files.firstOrNull()?.parent ?: "/",
+                    ok = res.ok,
+                    failed = res.failed,
+                )
+                activeTaskQueueId?.let { tid ->
+                    TaskQueueManager.finishExternal(tid, failedItems = res.failed)
                 }
-                workers.forEach { it.join() }
+                withContext(Dispatchers.Main) {
+                    onNotifyFailure?.invoke(report)
+                }
             }
-            if (fail.get() > 0) throw IOException("${fail.get()} item gagal dihapus")
         }
     }
 
@@ -4086,12 +4184,16 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 !state.countingPhase && state.totalItems > 0 -> (state.doneItems.toFloat() / state.totalItems.toFloat()).coerceIn(0f, 1f)
                 else -> 0.05f
             }
+            val speedStr = if (state.speedBps > 0L) "${Formatter.formatShortFileSize(ctx, state.speedBps)}/d" else ""
+            val etaStr = if (state.etaSeconds >= 0L) "Sisa ${state.etaSeconds}d" else ""
             TaskQueueManager.updateExternal(
                 taskId = tid,
                 done = state.doneItems,
                 total = state.totalItems,
                 current = state.detailText.ifEmpty { state.currentItem },
                 prog = prog,
+                speed = speedStr,
+                eta = etaStr,
             )
         }
     }
@@ -4116,12 +4218,16 @@ class Ops(app: Application) : AndroidViewModel(app) {
         activeTaskQueueId = taskEntry.id
         AppLog.i("FileOp", "Mulai: $label")
         _ui.update { it.copy(busy = BusyState(title = label), busyMinimized = false) }
-        viewModelScope.launch(Dispatchers.IO) {
+        activeOpJob = viewModelScope.launch(Dispatchers.IO) {
             var error: String? = null
             var wasCancelled = false
             try {
                 block()
                 AppLog.i("FileOp", "Selesai: $label")
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                wasCancelled = true
+                error = "Dibatalkan"
+                AppLog.w("FileOp", "Dibatalkan: $label")
             } catch (e: Exception) {
                 wasCancelled = cancelFlag.get()
                 error = if (wasCancelled) "Dibatalkan" else e.message ?: e.toString()
@@ -4131,7 +4237,13 @@ class Ops(app: Application) : AndroidViewModel(app) {
                     AppLog.w("FileOp", "Dibatalkan: $label")
                 }
             }
-            TaskQueueManager.finishExternal(taskEntry.id, cancelled = wasCancelled, error = error)
+            val alreadyFailed = TaskQueueManager.tasks.firstOrNull { it.id == taskEntry.id }?.failedItems.orEmpty()
+            TaskQueueManager.finishExternal(
+                taskId = taskEntry.id,
+                cancelled = wasCancelled,
+                error = error,
+                failedItems = alreadyFailed,
+            )
             if (activeTaskQueueId == taskEntry.id) activeTaskQueueId = null
             withContext(Dispatchers.Main) {
                 busyMinimized = false
@@ -4140,6 +4252,14 @@ class Ops(app: Application) : AndroidViewModel(app) {
                     if (wasCancelled) {
                         toast(error)
                     } else {
+                        val report = com.nexfm.dest.OpReport(
+                            operation = label,
+                            source = label,
+                            destination = "-",
+                            ok = 0,
+                            failed = listOf(error),
+                        )
+                        onNotifyFailure?.invoke(report)
                         _ui.update { it.copy(modal = ActiveModal.ErrorDialog("$label gagal", error)) }
                     }
                 }

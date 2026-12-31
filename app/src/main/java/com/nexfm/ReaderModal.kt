@@ -234,7 +234,14 @@ fun UniversalReaderContent(
         }
 
         GlassSurface(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 220.dp, max = 340.dp)) {
-            if (tab == 2) {
+            if (tab == 1) {
+                StreamingHexEditorPane(
+                    file = file,
+                    modifier = Modifier.fillMaxSize(),
+                    fontSizeSp = fontSp,
+                    onMessage = { ops.toast(it) },
+                )
+            } else if (tab == 2) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     infoRows.forEach { (k, v) ->
                         Column {
@@ -281,7 +288,7 @@ fun UniversalReaderContent(
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            if (tab != 2 && activeTotalPages > 1) {
+            if (tab == 0 && activeTotalPages > 1) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if (page > 0) page-- }, enabled = page > 0) {
                         Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = "Halaman sebelumnya", tint = if (page > 0) t.accent else t.palette.muted.copy(0.4f))

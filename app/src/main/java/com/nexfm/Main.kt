@@ -37,11 +37,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -161,7 +163,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.CompositionLocalProvider
+import com.nexfm.dest.OpNotifier
 import com.nexfm.ui.background.NexoraBackground
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.PrimaryButton
@@ -170,6 +174,7 @@ import com.nexfm.ui.theme.LocalCompactUi
 import com.nexfm.ui.theme.NexoraTheme
 import com.nexfm.ui.theme.Nx
 import com.nexfm.ui.theme.NxCompact
+import com.nexfm.ui.theme.SkinIconProvider
 import com.nexfm.ui.theme.skinIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -184,15 +189,19 @@ import kotlin.math.roundToInt
 class Main : ComponentActivity() {
     private val ops: Ops by viewModels()
 
+    private var lastHandledSkinKey: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lastHandledSkinKey = savedInstanceState?.getString("last_skin_intent_key")
         ops.onOpenEditor = { f -> startActivity(Intent(this, Edit::class.java).putExtra("path", f.path)) }
         ops.onOpenViewer = { f -> startActivity(Intent(this, View::class.java).putExtra("path", f.path)) }
         ops.onOpenVideo = { f -> startActivity(Intent(this, Vid::class.java).putExtra("path", f.path)) }
         ops.onLaunchIntent = { i -> startActivity(i) }
 
         val store = App.theme(this)
+        handleIncomingSkinIntent(intent, store)
         setContent {
             NexoraTheme(store) {
                 val ui by ops.ui.collectAsStateWithLifecycle()
@@ -209,6 +218,22 @@ class Main : ComponentActivity() {
                     pendingSafRoot = null
                 }
 
+                val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                LaunchedEffect(store.notifyOpFailure) {
+                    ops.onNotifyFailure = { report ->
+                        if (store.notifyOpFailure) {
+                            val shown = OpNotifier.failure(this@Main, report)
+                            if (!shown) TaskQueueManager.pendingFailureReport = report
+                        }
+                    }
+                    if (store.notifyOpFailure && Build.VERSION.SDK_INT >= 33) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@Main,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (!granted) notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
                 LaunchedEffect(Unit) {
                     ops.onRequestSafTree = { rootPath, intent ->
                         pendingSafRoot = rootPath
@@ -263,13 +288,27 @@ class Main : ComponentActivity() {
                     barsHiddenByScroll = false
                 }
 
+                val backGuard = rememberDoubleBackGuard()
                 BackHandler {
                     when {
+                        ui.busy != null && !ui.busyMinimized -> {
+                            backGuard.onBackPress(this@Main, { ops.toast(it) }) {
+                                ops.cancelAllRunningTasks()
+                            }
+                        }
                         showHistorySheet -> showHistorySheet = false
                         showDrawer -> showDrawer = false
                         showCreateChoice -> showCreateChoice = false
                         showTheme -> showTheme = false
-                        !ops.handleBack() -> finish()
+                        !ops.handleBack() -> {
+                            if (ops.hasAnyRunningProcess()) {
+                                backGuard.onBackPress(this@Main, { ops.toast(it) }) {
+                                    ops.cancelAllRunningTasks()
+                                }
+                            } else {
+                                finish()
+                            }
+                        }
                     }
                 }
 
@@ -591,6 +630,53 @@ class Main : ComponentActivity() {
 
                     ModalHost(ui = ui, ops = ops, store = store, onFinishApp = { finish() })
 
+                    IncomingSkinHandler.pendingPrompt?.let { pending ->
+                        IncomingSkinPromptDialog(
+                            item = pending,
+                            onApply = {
+                                IncomingSkinHandler.pendingPrompt = null
+                                IncomingSkinHandler.installWithSafeZip(this@Main, lifecycleScope, pending, store)
+                            },
+                            onOpenAsArchive = {
+                                IncomingSkinHandler.pendingPrompt = null
+                                ops.openZip(ui.activePane, pending.zipFile)
+                            },
+                            onDismiss = {
+                                IncomingSkinHandler.pendingPrompt = null
+                                pending.zipFile.delete()
+                            },
+                        )
+                    }
+
+                    TaskQueueManager.pendingFailureReport?.let { rep ->
+                        val tk = Nx.tokens
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { TaskQueueManager.pendingFailureReport = null },
+                            containerColor = tk.palette.surface,
+                            title = {
+                                Text(
+                                    "${rep.operation} gagal (${rep.failed.size})",
+                                    color = tk.error,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            text = {
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(
+                                        rep.detail(),
+                                        color = tk.palette.text,
+                                        fontSize = 11.5.sp,
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = { TaskQueueManager.pendingFailureReport = null }) {
+                                    Text("TUTUP", color = tk.accent, fontWeight = FontWeight.Bold)
+                                }
+                            },
+                        )
+                    }
+
                     if (TaskQueueManager.isSheetOpen) {
                         TaskQueueSheet(
                             store = store,
@@ -626,6 +712,24 @@ class Main : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingSkinIntent(intent, App.theme(this))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("last_skin_intent_key", lastHandledSkinKey)
+    }
+
+    private fun handleIncomingSkinIntent(intent: Intent?, store: com.nexfm.ui.theme.NxThemeStore) {
+        val key = IncomingSkinHandler.intentKey(intent) ?: return
+        if (key == lastHandledSkinKey) return
+        lastHandledSkinKey = key
+        IncomingSkinHandler.handle(this, lifecycleScope, intent, store, ops)
     }
 
     override fun onResume() {
@@ -1621,13 +1725,24 @@ private fun FileRow(
             if (thumb != null) {
                 Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                skinIcon(
-                    name = skinKeyForFile(item),
-                    fallback = iconFor(item),
-                    contentDescription = null,
-                    tint = if (item.dir) t.accent else t.palette.text,
-                    modifier = Modifier.size(iconInnerDp),
-                )
+                val apkCtx = LocalContext.current
+                val apkFile = item.file
+                val apkIcon = remember(apkFile?.path, apkFile?.lastModified()) {
+                    if (!item.dir && apkFile != null && item.name.endsWith(".apk", ignoreCase = true)) {
+                        SkinIconProvider.loadApkIcon(apkCtx, apkFile)
+                    } else null
+                }
+                if (apkIcon != null) {
+                    Image(apkIcon, contentDescription = null, modifier = Modifier.size(iconInnerDp + 4.dp))
+                } else {
+                    skinIcon(
+                        name = skinKeyForFile(item),
+                        fallback = iconFor(item),
+                        contentDescription = null,
+                        tint = if (item.dir) t.accent else t.palette.text,
+                        modifier = Modifier.size(iconInnerDp),
+                    )
+                }
             }
         }
         Column(Modifier.weight(1f)) {
@@ -1944,6 +2059,7 @@ private fun MtBottomBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DualSyncSearchButton(
     iconSize: androidx.compose.ui.unit.Dp,
@@ -1952,16 +2068,9 @@ private fun DualSyncSearchButton(
     modifier: Modifier = Modifier,
 ) {
     val t = Nx.tokens
-    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
-    val interactionSource = remember { MutableInteractionSource() }
-    val isLongPressRef = remember { AtomicBoolean(false) }
-
     var showSearch by remember { mutableStateOf(false) }
-    val latestShowSearch by rememberUpdatedState(showSearch)
-    val latestOnSync by rememberUpdatedState(onSync)
-    val latestOnSearch by rememberUpdatedState(onSearch)
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -1976,78 +2085,26 @@ private fun DualSyncSearchButton(
         label = "dualSyncSearchFlip",
     )
     val showSearchFace = flipDeg > 90f
-    val desc = if (showSearch) {
-        "Cari file (tekan lama untuk pencarian langsung)"
-    } else {
-        "Tukar & sinkron panel (tekan lama untuk cari)"
-    }
 
+    // Gesture dipisah tegas dari animasi ikon: Tap SELALU Tukar Panel, tekan lama = Pencarian + haptik.
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .indication(interactionSource, LocalIndication.current)
-            .semantics { contentDescription = desc }
-            .pointerInput(Unit) {
-                val longPressTimeoutMs = 500L
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    isLongPressRef.set(false)
-                    val press = PressInteraction.Press(down.position)
-                    val pressJob = scope.launch { interactionSource.emit(press) }
-                    var releasedCleanly = false
-                    var movedOrConsumed = false
-                    val longPressJob = scope.launch {
-                        delay(longPressTimeoutMs)
-                        if (!releasedCleanly && !movedOrConsumed) {
-                            isLongPressRef.set(true)
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showSearch = true
-                            latestOnSearch()
-                        }
-                    }
-
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed) {
-                                movedOrConsumed = true
-                                break
-                            }
-                            if (!change.pressed) {
-                                releasedCleanly = true
-                                break
-                            }
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            if (hypot(dx.toDouble(), dy.toDouble()) > viewConfiguration.touchSlop) {
-                                movedOrConsumed = true
-                                break
-                            }
-                        }
-                    } finally {
-                        longPressJob.cancel()
-                        pressJob.cancel()
-                        scope.launch {
-                            if (releasedCleanly && !movedOrConsumed) {
-                                interactionSource.emit(PressInteraction.Release(press))
-                            } else {
-                                interactionSource.emit(PressInteraction.Cancel(press))
-                            }
-                        }
-                        if (releasedCleanly && !movedOrConsumed && !isLongPressRef.get()) {
-                            if (latestShowSearch) latestOnSearch() else latestOnSync()
-                        }
-                        isLongPressRef.set(false)
-                    }
-                }
-            },
+            .combinedClickable(
+                onClickLabel = "Tukar Panel",
+                onLongClickLabel = "Pencarian",
+                onClick = onSync,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSearch()
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val faceAlpha = (abs(flipDeg - 90f) / 90f).coerceIn(0f, 1f)
         Icon(
             imageVector = if (showSearchFace) Icons.Rounded.Search else Icons.AutoMirrored.Rounded.CompareArrows,
-            contentDescription = null,
+            contentDescription = "Tukar Panel (tekan lama untuk Pencarian)",
             tint = if (showSearchFace) t.accent else t.palette.text,
             modifier = Modifier
                 .size(iconSize)

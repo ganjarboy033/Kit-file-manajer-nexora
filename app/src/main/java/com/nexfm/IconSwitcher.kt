@@ -95,6 +95,36 @@ enum class GzAppIcon(
         title = "Royal Violet & Gold",
         desc = "Perpaduan royal ungu mewah dan mahkota emas megah",
         iconResId = R.drawable.launcher_gold,
+    ),
+    ANIME_CLASSIC(
+        aliasName = ".LauncherAnimeClassic",
+        title = "Jize Anime Classic",
+        desc = "Folder ungu gelap elegan dengan karakter anime & pita Jize",
+        iconResId = R.drawable.launcher_anime_classic,
+    ),
+    ANIME_NEON(
+        aliasName = ".LauncherAnimeNeon",
+        title = "Neon Cyber Cat",
+        desc = "Gaya cyberpunk neon ungu-pink dengan telinga kucing & sirkuit",
+        iconResId = R.drawable.launcher_anime_neon,
+    ),
+    ANIME_CHIBI(
+        aliasName = ".LauncherAnimeChibi",
+        title = "Chibi Sakura Pastel",
+        desc = "Tema pastel lavender imut dengan ritsleting folder & bunga sakura",
+        iconResId = R.drawable.launcher_anime_chibi,
+    ),
+    ANIME_CYBER(
+        aliasName = ".LauncherAnimeCyber",
+        title = "Cyber Dual-Pane Anime",
+        desc = "Metal gelap futuristik dual-pane dengan aksen sirkuit ungu",
+        iconResId = R.drawable.launcher_anime_cyber,
+    ),
+    ANIME_GLASS(
+        aliasName = ".LauncherAnimeGlass",
+        title = "Glassmorphism Anime",
+        desc = "Efek kaca buram kristal lavender dengan ilustrasi anime lembut",
+        iconResId = R.drawable.launcher_anime_glass,
     );
 
     companion object {
@@ -213,7 +243,7 @@ fun IconSwitcherDialog(
                     columns = GridCells.Fixed(2),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                     contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
                     items(GzAppIcon.entries) { icon ->

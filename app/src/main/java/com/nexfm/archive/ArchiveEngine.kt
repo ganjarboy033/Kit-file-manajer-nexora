@@ -17,6 +17,9 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
+import com.nexfm.engine.atomicReplace
+import com.nexfm.engine.checkFreeSpace
+import com.nexfm.engine.tempBeside
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
@@ -352,13 +355,16 @@ object ArchiveEngine {
         return result ?: throw IOException("Entri tidak ditemukan: $entryPath")
     }
 
-    /** Ekstrak satu file/folder dari arsip ke tujuan dengan proteksi Zip Slip. */
+    /** Ekstrak satu file/folder dari arsip ke tujuan dengan proteksi Zip Slip dan tulis atomik. */
     fun extractEntryTo(src: File, entryPath: String, outFile: File, password: CharArray? = null) {
-        val normBase = entryPath.trimStart('/')
+        val normBase = entryPath.replace('\\', '/').trimStart('/')
+        if (normBase.contains("\u0000") || normBase.split('/').any { it == ".." }) {
+            throw SecurityException("Path arsip tidak aman: $entryPath")
+        }
         val isPrefix = normBase.isEmpty() || normBase.endsWith('/')
         var foundAny = false
         walk(src, password) { entry, openStream ->
-            val eNorm = entry.path.trimStart('/')
+            val eNorm = entry.path.replace('\\', '/').trimStart('/')
             if (isPrefix) {
                 if (!eNorm.startsWith(normBase)) return@walk
                 val rel = eNorm.removePrefix(normBase)
@@ -370,16 +376,34 @@ object ArchiveEngine {
                 if (entry.isDir) {
                     dest.mkdirs()
                 } else {
-                    dest.parentFile?.mkdirs()
-                    openStream().use { ins ->
-                        FileOutputStream(dest).use { fos -> ins.copyTo(fos, 64 * 1024) }
+                    if (entry.size > 0L) checkFreeSpace(dest.parentFile, entry.size)
+                    val tmp = tempBeside(dest)
+                    try {
+                        openStream().use { ins ->
+                            FileOutputStream(tmp).use { fos ->
+                                ins.copyTo(fos, 64 * 1024)
+                                fos.fd.sync()
+                            }
+                        }
+                        atomicReplace(tmp, dest)
+                    } finally {
+                        tmp.delete()
                     }
                 }
                 foundAny = true
             } else if (eNorm == normBase && !entry.isDir) {
-                outFile.parentFile?.mkdirs()
-                openStream().use { ins ->
-                    FileOutputStream(outFile).use { fos -> ins.copyTo(fos, 64 * 1024) }
+                if (entry.size > 0L) checkFreeSpace(outFile.parentFile, entry.size)
+                val tmp = tempBeside(outFile)
+                try {
+                    openStream().use { ins ->
+                        FileOutputStream(tmp).use { fos ->
+                            ins.copyTo(fos, 64 * 1024)
+                            fos.fd.sync()
+                        }
+                    }
+                    atomicReplace(tmp, outFile)
+                } finally {
+                    tmp.delete()
                 }
                 foundAny = true
             }
