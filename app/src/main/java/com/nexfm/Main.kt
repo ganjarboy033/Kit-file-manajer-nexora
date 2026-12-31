@@ -197,6 +197,9 @@ class Main : ComponentActivity() {
         lastHandledSkinKey = savedInstanceState?.getString("last_skin_intent_key")
         ops.onOpenEditor = { f -> startActivity(Intent(this, Edit::class.java).putExtra("path", f.path)) }
         ops.onOpenViewer = { f -> startActivity(Intent(this, View::class.java).putExtra("path", f.path)) }
+        ops.onOpenViewerMode = { f, mode ->
+            startActivity(Intent(this, View::class.java).putExtra("path", f.path).putExtra("mode", mode))
+        }
         ops.onOpenVideo = { f -> startActivity(Intent(this, Vid::class.java).putExtra("path", f.path)) }
         ops.onLaunchIntent = { i -> startActivity(i) }
 
@@ -238,6 +241,18 @@ class Main : ComponentActivity() {
                     ops.onRequestSafTree = { rootPath, intent ->
                         pendingSafRoot = rootPath
                         safLauncher.launch(intent)
+                    }
+                    ops.onRequestStoragePermission = {
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:$packageName"),
+                                ),
+                            )
+                        } else {
+                            permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
                     }
                 }
 

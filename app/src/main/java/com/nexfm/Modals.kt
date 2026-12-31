@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -83,9 +84,30 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Compare
+import androidx.compose.material.icons.rounded.DataObject
+import androidx.compose.material.icons.rounded.Http
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.West
+import androidx.compose.material.icons.rounded.Wifi
+import com.nexfm.mp.ApkSuiteModalContent
+import com.nexfm.mp.ArscEditorModalContent
+import com.nexfm.mp.CommandShellModalContent
+import com.nexfm.mp.DexExplorerModalContent
+import com.nexfm.mp.DiffViewerModalContent
+import com.nexfm.mp.HttpServerModalContent
+import com.nexfm.mp.InstalledAppsModalContent
+import com.nexfm.mp.LanTransferModalContent
+import com.nexfm.mp.NetworkClientModalContent
+import com.nexfm.mp.OtaPayloadModalContent
+import com.nexfm.mp.ShizukuDataModalContent
+import com.nexfm.mp.SqliteViewerModalContent
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -94,6 +116,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -141,6 +164,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Videocam
 import com.nexfm.ui.components.GlassSurface
+import com.nexfm.ui.components.PrimaryButton
 import com.nexfm.ui.components.pressable
 import com.nexfm.ui.loaders.NxLoader
 import com.nexfm.ui.theme.Nx
@@ -398,6 +422,15 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
             )
             return
         }
+        is ActiveModal.StorageRecovery -> {
+            StorageRecoveryDialog(
+                modal = modal,
+                ui = ui,
+                ops = ops,
+                store = store,
+            )
+            return
+        }
         is ActiveModal.ArchiveOversizeConfirm -> {
             OversizeConfirmDialog(
                 s = arcStyle,
@@ -538,6 +571,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     is ActiveModal.ExtractArchive,
                     is ActiveModal.ConflictPrompt,
                     is ActiveModal.PickDestForTransfer,
+                    is ActiveModal.StorageRecovery,
                     is ActiveModal.ArchiveOversizeConfirm,
                     is ActiveModal.ArchiveTestReport,
                     is ActiveModal.ArchivePasswordPrompt,
@@ -829,7 +863,10 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
 
                     is ActiveModal.ApkChoice -> {
                         ModalTitle(modal.file.name)
-                        ModalRow(Icons.Rounded.Android, "Info APK") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
+                        ModalRow(Icons.Rounded.Android, "Studio APK (Info, Proteksi & Signer)") { ops.openApkSuite(modal.file, 0) }
+                        ModalRow(Icons.Rounded.FileCopy, "Clone APK & Edit Manifest") { ops.openApkSuite(modal.file, 3) }
+                        ModalRow(Icons.Rounded.DataObject, "Jelajah DEX & Smali") { ops.openDexExplorer(modal.file) }
+                        ModalRow(Icons.Rounded.Key, "Tanda Tangani APK (v1/v2/v3)") { ops.openApkSuite(modal.file, 1) }
                         ModalRow(Icons.Rounded.Unarchive, "Lihat isi arsip") { ops.dismissModal(); ops.openZip(modal.paneIdx, modal.file) }
                         ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Pasang APK") { ops.dismissModal(); ops.viewExternal(modal.file) }
                     }
@@ -837,7 +874,7 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     is ActiveModal.ScriptChoice -> {
                         ModalTitle(modal.file.name)
                         ModalRow(Icons.Rounded.DriveFileRenameOutline, "Edit skrip") { ops.dismissModal(); ops.onOpenEditor?.invoke(modal.file) }
-                        ModalRow(Icons.AutoMirrored.Rounded.OpenInNew, "Jalankan skrip") { ops.dismissModal(); ops.onOpenViewer?.invoke(modal.file) }
+                        ModalRow(Icons.Rounded.Terminal, "Jalankan di Command Shell") { ops.openCommandShell(modal.file) }
                     }
 
                     is ActiveModal.OpenWithChoice -> Unit
@@ -1474,11 +1511,21 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                     }
 
                     ActiveModal.ToolsMenu -> {
-                        ModalTitle("Alat File")
-                        ModalRow(Icons.Rounded.DeleteOutline, "Tempat sampah (Tab)") { ops.openTrash() }
-                        ModalRow(Icons.Rounded.History, "File terbaru") { ops.openRecent() }
-                        ModalRow(Icons.Rounded.PieChart, "Ukuran isi folder ini") { ops.analyzeSizes() }
-                        ModalRow(Icons.Rounded.CleaningServices, "Cari duplikat & sampah") { ops.scanJunk() }
+                        ModalTitle("Alat File & Sistem")
+                        LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item { ModalRow(Icons.Rounded.Cloud, "Klien Jaringan (FTP / SFTP / SMB / WebDAV / S3)") { ops.openNetworkClient() } }
+                            item { ModalRow(Icons.Rounded.Wifi, "Transfer Wi-Fi LAN P2P") { ops.openLanTransfer() } }
+                            item { ModalRow(Icons.Rounded.Http, "Server File HTTP (Wi-Fi)") { ops.openHttpServer() } }
+                            item { ModalRow(Icons.Rounded.Apps, "Ekstrak Aplikasi Terpasang") { ops.openInstalledApps() } }
+                            item { ModalRow(Icons.Rounded.Terminal, "Command Shell Terminal") { ops.openCommandShell(null) } }
+                            item { ModalRow(Icons.Rounded.AdminPanelSettings, "Akses /Android/data (Shizuku)") { ops.openShizukuBrowser() } }
+                            item { ModalRow(Icons.Rounded.Compare, "Bandingkan File (Teks / ZIP / APK / DEX)") { ops.openDiffFromSelection() } }
+                            item { ModalRow(Icons.Rounded.Storage, "Editor Database SQLite") { ops.openSqliteFromSelection() } }
+                            item { ModalRow(Icons.Rounded.DeleteOutline, "Tempat sampah (Tab)") { ops.openTrash() } }
+                            item { ModalRow(Icons.Rounded.History, "File terbaru") { ops.openRecent() } }
+                            item { ModalRow(Icons.Rounded.PieChart, "Ukuran isi folder ini") { ops.analyzeSizes() } }
+                            item { ModalRow(Icons.Rounded.CleaningServices, "Cari duplikat & sampah") { ops.scanJunk() } }
+                        }
                     }
 
                     is ActiveModal.RecentDialog -> {
@@ -2009,6 +2056,19 @@ fun ModalHost(ui: OpsUi, ops: Ops, store: NxThemeStore, onFinishApp: () -> Unit)
                             }
                         }
                     }
+
+                    is ActiveModal.ApkSuite -> ApkSuiteModalContent(modal.file, modal.initialTab, ops)
+                    is ActiveModal.DexExplorer -> DexExplorerModalContent(modal.file, ops)
+                    is ActiveModal.ArscEditor -> ArscEditorModalContent(modal.file, ops)
+                    is ActiveModal.DiffViewer -> DiffViewerModalContent(modal.leftFile, modal.rightFile, ops)
+                    ActiveModal.NetworkClient -> NetworkClientModalContent(ops)
+                    ActiveModal.HttpServer -> HttpServerModalContent(ops)
+                    is ActiveModal.CommandShell -> CommandShellModalContent(modal.scriptFile, ops)
+                    is ActiveModal.SqliteViewer -> SqliteViewerModalContent(modal.file, ops)
+                    ActiveModal.ShizukuBrowser -> ShizukuDataModalContent(ops)
+                    ActiveModal.InstalledApps -> InstalledAppsModalContent(ops)
+                    is ActiveModal.OtaPayload -> OtaPayloadModalContent(modal.file, ops)
+                    ActiveModal.LanTransfer -> LanTransferModalContent(ops)
                 }
             }
         }
@@ -2357,4 +2417,166 @@ private fun MrStringHistoryField(
         }
     }
 }
+
+@Composable
+private fun StorageRecoveryDialog(
+    modal: ActiveModal.StorageRecovery,
+    ui: OpsUi,
+    ops: Ops,
+    store: NxThemeStore,
+) {
+    val t = Nx.tokens
+    val dt = NxCompact.tokens.dialog
+    var showDestPicker by remember { mutableStateOf(false) }
+
+    if (showDestPicker) {
+        com.nexfm.dest.DestinationPicker(
+            thisPane = modal.thisPaneDir,
+            otherPane = modal.otherPaneDir,
+            container = t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.82f, 1f)),
+            text = t.palette.text,
+            accent = t.accent,
+            onDismiss = { showDestPicker = false },
+            onPick = { chosen ->
+                showDestPicker = false
+                ops.dismissModal()
+                modal.onPickOtherDest(chosen)
+            },
+        )
+        return
+    }
+
+    Dialog(
+        onDismissRequest = { ops.dismissModal() },
+        properties = DialogProperties(usePlatformDefaultWidth = true),
+    ) {
+        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(dt.corner), strong = true) {
+            Column(
+                Modifier
+                    .background(t.palette.surface.copy(alpha = store.dialogBgOpacity.coerceIn(0.82f, 1f)))
+                    .padding(dt.pad)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Izin penyimpanan diperlukan",
+                        tint = t.error,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Akses Tulis Dibatasi (${modal.operation})",
+                            color = t.palette.text,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.5.sp,
+                        )
+                        Text(
+                            text = modal.targetDir.absolutePath,
+                            color = t.palette.muted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Text(
+                    text = modal.detailMessage,
+                    color = t.palette.text,
+                    fontSize = 12.5.sp,
+                )
+
+                val statusLabel = if (ui.hasPermission) {
+                    "Status Izin Semua File: Aktif (coba SAF atau pilih folder lain)"
+                } else {
+                    "Status Izin Semua File: Belum aktif"
+                }
+                Text(
+                    text = statusLabel,
+                    color = if (ui.hasPermission) t.accent else t.error,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp,
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!ui.hasPermission) {
+                        PrimaryButton(
+                            text = "Buka Izin Semua File",
+                            onClick = { ops.requestStoragePermission() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("storage_recovery_grant_all_btn"),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { ops.requestSafAccess(modal.targetDir.absolutePath) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("storage_recovery_saf_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Folder,
+                            contentDescription = "Berikan akses folder SAF",
+                            tint = t.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("Berikan Akses Folder (SAF)", color = t.accent, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { showDestPicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("storage_recovery_pick_dest_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Storage,
+                            contentDescription = "Pilih folder tujuan lain",
+                            tint = t.palette.text,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("Pilih Folder Tujuan Lain", color = t.palette.text, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = { ops.dismissModal() },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("storage_recovery_cancel_btn"),
+                    ) {
+                        Text("Batal", color = t.palette.muted)
+                    }
+                    TextButton(
+                        onClick = {
+                            ops.dismissModal()
+                            modal.onRetrySameDir()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("storage_recovery_retry_btn"),
+                    ) {
+                        Text("Coba Lagi", color = t.accent, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
 

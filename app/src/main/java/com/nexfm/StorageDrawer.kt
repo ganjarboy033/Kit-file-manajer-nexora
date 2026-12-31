@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -311,6 +313,8 @@ fun LocalStorageDrawer(
                         if (ui.featureSettings.debugLoggingEnabled) {
                             item { DrawerActionRow(Icons.Rounded.BugReport, "Debug Panel & Export Log ZIP", d = d) { onDismiss(); ops.openDebugPanel() } }
                         }
+                        item { DrawerActionRow(Icons.Rounded.Apps, "Ekstrak Aplikasi Terpasang", "Cadangkan APK / Split APK ke folder aktif", d) { onDismiss(); ops.openInstalledApps() } }
+                        item { DrawerActionRow(Icons.Rounded.Wifi, "Transfer Wi-Fi LAN P2P", "Kirim & terima file langsung antar perangkat", d) { onDismiss(); ops.openLanTransfer() } }
                         item { DrawerActionRow(Icons.Rounded.DeleteOutline, "Tempat sampah", d = d) { onDismiss(); ops.openTrash() } }
                         item { DrawerActionRow(Icons.Rounded.History, "File terbaru", d = d) { onDismiss(); ops.openRecent() } }
                         item { DrawerActionRow(Icons.Rounded.PieChart, "Analisis ukuran folder", d = d) { onDismiss(); ops.analyzeSizes() } }

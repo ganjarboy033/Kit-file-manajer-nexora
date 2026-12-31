@@ -61,6 +61,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import com.nexfm.mp.ComicReaderScreen
+import com.nexfm.mp.EpubReaderScreen
+import com.nexfm.mp.FontStudioScreen
+import com.nexfm.mp.LottiePlayerScreen
+import com.nexfm.mp.NinePatchEditorScreen
+import com.nexfm.mp.SvgStudioScreen
 import com.nexfm.ui.background.NexoraBackground
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.PrimaryButton
@@ -72,7 +78,7 @@ import java.io.InputStreamReader
 
 class View : ComponentActivity() {
     companion object {
-        val IMAGE = Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp|svg|heic|avif)$")
+        val IMAGE = Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp|svg|svgz|heic|avif)$")
         val MEDIA = Regex(".*\\.(mp3|m4a|aac|ogg|opus|wav|flac|amr|mid|mp4|mkv|webm|3gp)$")
         val FONT = Regex(".*\\.(ttf|otf)$")
     }
@@ -85,6 +91,7 @@ class View : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val path = intent.getStringExtra("path") ?: run { finish(); return }
+        val mode = intent.getStringExtra("mode").orEmpty()
         val file = File(path)
         val n = file.name.lowercase()
         val store = App.theme(this)
@@ -93,6 +100,24 @@ class View : ComponentActivity() {
             NexoraTheme(store) {
                 val tk = Nx.tokens
                 when {
+                    mode == "nine_patch" || n.endsWith(".9.png") -> {
+                        NinePatchEditorScreen(file = file, onBack = { finish() })
+                    }
+                    mode == "epub_reader" || n.endsWith(".epub") -> {
+                        EpubReaderScreen(file = file, onBack = { finish() })
+                    }
+                    mode == "comic_reader" || n.endsWith(".cbz") || n.endsWith(".cbr") -> {
+                        ComicReaderScreen(file = file, onBack = { finish() })
+                    }
+                    mode == "lottie_player" || n.endsWith(".tgs") -> {
+                        LottiePlayerScreen(file = file, onBack = { finish() })
+                    }
+                    mode == "svg_tools" || n.endsWith(".svg") || n.endsWith(".svgz") -> {
+                        SvgStudioScreen(file = file, onBack = { finish() })
+                    }
+                    mode == "font_viewer" || n.matches(FONT) -> {
+                        FontStudioScreen(file = file, onBack = { finish() })
+                    }
                     n.matches(IMAGE) -> {
                         PremiumImageViewer(initialFile = file, store = store, onBack = { finish() })
                     }

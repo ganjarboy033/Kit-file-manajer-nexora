@@ -57,7 +57,17 @@ import androidx.compose.ui.window.DialogProperties
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.components.PrimaryButton
 import com.nexfm.ui.theme.Nx
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import com.nexfm.SafBridge
+import com.nexfm.mp.ApkPatchEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
@@ -271,7 +281,13 @@ fun AxmlViewerDialog(
 ) {
     val ctx = LocalContext.current
     val t = Nx.tokens
+    val scope = rememberCoroutineScope()
+    val saf = remember(ctx) { SafBridge(ctx) }
+    var rawOriginalBytes by remember { mutableStateOf<ByteArray?>(null) }
     var decompiledText by remember { mutableStateOf("Mendekompilasi AXML…") }
+    var editableText by remember { mutableStateOf("") }
+    var isEditing by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     var isBinarySource by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
@@ -281,8 +297,11 @@ fun AxmlViewerDialog(
         isLoading = true
         withContext(Dispatchers.IO) {
             val bytes = file.readBytes()
+            rawOriginalBytes = bytes
             isBinarySource = AxmlDecoder.isBinaryXml(bytes)
-            decompiledText = AxmlDecoder.decompile(bytes)
+            val txt = AxmlDecoder.decompile(bytes)
+            decompiledText = txt
+            editableText = txt
         }
         isLoading = false
     }
@@ -344,17 +363,33 @@ fun AxmlViewerDialog(
                     shape = RoundedCornerShape(12.dp),
                 )
 
-                // Decompiled Text Container
+                // Decompiled Text / Editor Container
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF0F172A))
+                        .background(t.palette.surface)
                         .padding(12.dp),
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(color = t.accent, modifier = Modifier.align(Alignment.Center))
+                    } else if (isEditing) {
+                        val scrollV = rememberScrollState()
+                        BasicTextField(
+                            value = editableText,
+                            onValueChange = { editableText = it },
+                            textStyle = TextStyle(
+                                color = t.palette.text,
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            cursorBrush = SolidColor(t.accent),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scrollV)
+                                .testTag("axml_editor_field"),
+                        )
                     } else {
                         val scrollH = rememberScrollState()
                         val scrollV = rememberScrollState()
@@ -380,7 +415,7 @@ fun AxmlViewerDialog(
                                     ) {
                                         Text(
                                             "$lineNum ".padStart(4, ' '),
-                                            color = Color.Gray,
+                                            color = t.palette.muted,
                                             fontSize = 11.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                         )
@@ -410,7 +445,7 @@ fun AxmlViewerDialog(
                         TextButton(
                             onClick = {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("AXML", decompiledText))
+                                cm.setPrimaryClip(ClipData.newPlainText("AXML", if (isEditing) editableText else decompiledText))
                                 statusMsg = "XML berhasil disalin ke papan klip!"
                             },
                         ) {
@@ -420,33 +455,65 @@ fun AxmlViewerDialog(
                         }
 
                         TextButton(
-                            onClick = {
-                                val dest = File(file.parentFile ?: ctx.filesDir, "${file.nameWithoutExtension}_decompiled.xml")
-                                dest.writeText(decompiledText, Charsets.UTF_8)
-                                statusMsg = "Diekspor: ${dest.name}"
-                                onExported(dest)
-                            },
+                            onClick = { isEditing = !isEditing },
+                            modifier = Modifier.testTag("axml_toggle_edit_btn"),
                         ) {
-                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                if (isEditing) Icons.Rounded.Visibility else Icons.Rounded.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
                             Spacer(Modifier.width(4.dp))
-                            Text("Ekspor", fontSize = 11.5.sp)
+                            Text(if (isEditing) "Pratinjau" else "Edit XML", fontSize = 11.5.sp)
                         }
 
-                        TextButton(
-                            onClick = {
-                                val target = if (isBinarySource) {
-                                    File(ctx.cacheDir, "${file.nameWithoutExtension}_edit.xml").also {
-                                        it.writeText(decompiledText, Charsets.UTF_8)
+                        if (isEditing) {
+                            TextButton(
+                                enabled = !isSaving,
+                                modifier = Modifier.testTag("axml_save_compiled_btn"),
+                                onClick = {
+                                    isSaving = true
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                val outFile = File(file.parentFile ?: ctx.filesDir, "${file.nameWithoutExtension}_compiled.xml")
+                                                val orig = rawOriginalBytes
+                                                val outBytes = if (isBinarySource && orig != null) {
+                                                    ApkPatchEngine.compileEditedXmlTextToAxml(orig, editableText)
+                                                } else {
+                                                    editableText.toByteArray(Charsets.UTF_8)
+                                                }
+                                                saf.openOutput(outFile).use { it.write(outBytes) }
+                                                outFile
+                                            }
+                                        }.onSuccess { out ->
+                                            decompiledText = editableText
+                                            statusMsg = "AXML dikompilasi & disimpan: ${out.name}"
+                                            onExported(out)
+                                        }.onFailure { err ->
+                                            statusMsg = "Gagal kompilasi AXML: ${err.message}"
+                                        }
+                                        isSaving = false
                                     }
-                                } else file
-                                runCatching {
-                                    ctx.startActivity(Intent(ctx, Edit::class.java).putExtra("path", target.path))
-                                }
-                            },
-                        ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Edit", fontSize = 11.5.sp)
+                                },
+                            ) {
+                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp), tint = t.accent)
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isSaving) "Menyimpan…" else "Simpan Biner", color = t.accent, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            }
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    val dest = File(file.parentFile ?: ctx.filesDir, "${file.nameWithoutExtension}_decompiled.xml")
+                                    saf.openOutput(dest).use { it.write(decompiledText.toByteArray(Charsets.UTF_8)) }
+                                    statusMsg = "Diekspor: ${dest.name}"
+                                    onExported(dest)
+                                },
+                            ) {
+                                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Ekspor", fontSize = 11.5.sp)
+                            }
                         }
                     }
 

@@ -362,9 +362,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     var onOpenEditor: ((File) -> Unit)? = null
     var onOpenViewer: ((File) -> Unit)? = null
+    var onOpenViewerMode: ((File, String) -> Unit)? = null
     var onOpenVideo: ((File) -> Unit)? = null
     var onLaunchIntent: ((Intent) -> Unit)? = null
     var onRequestSafTree: ((String, Intent) -> Unit)? = null
+    var onRequestStoragePermission: (() -> Unit)? = null
     var onNotifyFailure: ((com.nexfm.dest.OpReport) -> Unit)? = null
     private var activeOpJob: Job? = null
 
@@ -465,10 +467,10 @@ class Ops(app: Application) : AndroidViewModel(app) {
         return "Tab $n"
     }
 
-    fun checkStoragePermission(): Boolean = if (Build.VERSION.SDK_INT >= 30) {
-        Environment.isExternalStorageManager()
-    } else {
-        ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    fun checkStoragePermission(): Boolean = saf.hasAllFilesPermission()
+
+    fun requestStoragePermission() {
+        onRequestStoragePermission?.invoke()
     }
 
     fun updatePermissionState() {
@@ -499,6 +501,30 @@ class Ops(app: Application) : AndroidViewModel(app) {
         refreshVolumes()
         refresh()
         toast("Izin akses penyimpanan eksternal tersimpan")
+    }
+
+    fun showStorageRecovery(
+        operation: String,
+        targetDir: File,
+        detailMessage: String,
+        thisPaneDir: File = panes.getOrNull(activeIdx)?.dir ?: targetDir,
+        otherPaneDir: File = panes.getOrNull(oppositeIdx(activeIdx))?.dir ?: targetDir,
+        onRetrySameDir: () -> Unit,
+        onPickOtherDest: (File) -> Unit,
+    ) {
+        _ui.update {
+            it.copy(
+                modal = ActiveModal.StorageRecovery(
+                    operation = operation,
+                    targetDir = targetDir,
+                    detailMessage = detailMessage,
+                    thisPaneDir = thisPaneDir,
+                    otherPaneDir = otherPaneDir,
+                    onRetrySameDir = onRetrySameDir,
+                    onPickOtherDest = onPickOtherDest,
+                ),
+            )
+        }
     }
 
     fun clearToast() {
@@ -782,6 +808,111 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun openVideoStabilizer(file: File) {
         _ui.update { it.copy(modal = ActiveModal.VideoStabilizer(file)) }
+    }
+
+    fun activeDir(): File = panes.getOrNull(activeIdx)?.dir ?: defaultHomeDir()
+
+    private fun selectedFileInPane(paneIdx: Int): File? {
+        val p = panes.getOrNull(paneIdx) ?: return null
+        val key = p.sel.firstOrNull() ?: return null
+        return p.items.firstOrNull { it.key == key && !it.dir }?.file
+    }
+
+    fun openApkSuite(file: File, initialTab: Int = 0) {
+        _ui.update { it.copy(modal = ActiveModal.ApkSuite(file, initialTab)) }
+    }
+
+    fun openDexExplorer(file: File) {
+        _ui.update { it.copy(modal = ActiveModal.DexExplorer(file)) }
+    }
+
+    fun openArscEditor(file: File) {
+        _ui.update { it.copy(modal = ActiveModal.ArscEditor(file)) }
+    }
+
+    fun openDiffViewer(leftFile: File, rightFile: File? = null) {
+        val right = rightFile ?: selectedFileInPane(oppositeIdx(activeIdx))
+        _ui.update { it.copy(modal = ActiveModal.DiffViewer(leftFile, right)) }
+    }
+
+    fun openDiffFromSelection() {
+        val left = selectedFileInPane(activeIdx)
+            ?: panes.getOrNull(activeIdx)?.items?.firstOrNull { !it.dir && it.file?.isFile == true }?.file
+        if (left == null) {
+            toast("Pilih file di panel aktif terlebih dahulu untuk dibandingkan")
+            return
+        }
+        val right = selectedFileInPane(oppositeIdx(activeIdx))
+        _ui.update { it.copy(modal = ActiveModal.DiffViewer(left, right)) }
+    }
+
+    fun openNetworkClient() {
+        _ui.update { it.copy(modal = ActiveModal.NetworkClient) }
+    }
+
+    fun openHttpServer() {
+        _ui.update { it.copy(modal = ActiveModal.HttpServer) }
+    }
+
+    fun openCommandShell(scriptFile: File? = null) {
+        _ui.update { it.copy(modal = ActiveModal.CommandShell(scriptFile)) }
+    }
+
+    fun openSqliteViewer(file: File) {
+        _ui.update { it.copy(modal = ActiveModal.SqliteViewer(file)) }
+    }
+
+    fun openSqliteFromSelection() {
+        val sel = selectedFileInPane(activeIdx)
+            ?: panes.getOrNull(activeIdx)?.items?.firstOrNull { f ->
+                val ext = f.file?.extension?.lowercase().orEmpty()
+                !f.dir && ext in setOf("db", "sqlite", "sqlite3")
+            }?.file
+        if (sel == null) {
+            toast("Pilih berkas .db / .sqlite di panel aktif terlebih dahulu")
+            return
+        }
+        openSqliteViewer(sel)
+    }
+
+    fun openShizukuBrowser() {
+        _ui.update { it.copy(modal = ActiveModal.ShizukuBrowser) }
+    }
+
+    fun openFontStudio(file: File) {
+        onOpenViewerMode?.invoke(file, "font_viewer") ?: onOpenViewer?.invoke(file)
+    }
+
+    fun openSvgStudio(file: File) {
+        onOpenViewerMode?.invoke(file, "svg_tools") ?: onOpenViewer?.invoke(file)
+    }
+
+    fun openNinePatchEditor(file: File) {
+        onOpenViewerMode?.invoke(file, "nine_patch") ?: onOpenViewer?.invoke(file)
+    }
+
+    fun openEpubReader(file: File) {
+        onOpenViewerMode?.invoke(file, "epub_reader") ?: onOpenViewer?.invoke(file)
+    }
+
+    fun openComicReader(file: File) {
+        onOpenViewerMode?.invoke(file, "comic_reader") ?: onOpenViewer?.invoke(file)
+    }
+
+    fun openLottiePlayer(file: File) {
+        onOpenViewerMode?.invoke(file, "lottie_player") ?: onOpenViewer?.invoke(file)
+    }
+
+    fun openInstalledApps() {
+        _ui.update { it.copy(modal = ActiveModal.InstalledApps) }
+    }
+
+    fun openOtaPayload(file: File) {
+        _ui.update { it.copy(modal = ActiveModal.OtaPayload(file)) }
+    }
+
+    fun openLanTransfer() {
+        _ui.update { it.copy(modal = ActiveModal.LanTransfer) }
     }
 
     fun openDebugPanel() {
@@ -1668,6 +1799,9 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 it.name.lowercase().endsWith(".apk") -> {
                     _ui.update { s -> s.copy(modal = ActiveModal.ApkChoice(idx, file)) }
                 }
+                it.name.lowercase().endsWith(".epub") ||
+                    it.name.lowercase().endsWith(".cbz") ||
+                    it.name.lowercase().endsWith(".cbr") -> openFile(file)
                 isZip(it.name) || (archiveSettings.enabled && ArchiveEngine.isSupportedArchive(it.name)) -> browseZip(idx, file)
                 else -> openFile(file)
             }
@@ -1746,15 +1880,27 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
             when (savedDefault) {
                 "editor" -> { onOpenEditor?.invoke(f); return }
-                "image", "pdf", "font_viewer", "svg_tools", "nine_patch", "apk_viewer", "script_runner" -> { onOpenViewer?.invoke(f); return }
+                "image", "pdf" -> { onOpenViewer?.invoke(f); return }
+                "font_viewer" -> { openFontStudio(f); return }
+                "svg_tools" -> { openSvgStudio(f); return }
+                "nine_patch" -> { openNinePatchEditor(f); return }
+                "epub_reader" -> { openEpubReader(f); return }
+                "comic_reader" -> { openComicReader(f); return }
+                "lottie_player" -> { openLottiePlayer(f); return }
+                "ota_payload" -> { openOtaPayload(f); return }
+                "apk_viewer", "apk_tools" -> { openApkSuite(f, 0); return }
+                "signature_importer" -> { openApkSuite(f, 1); return }
+                "script_runner" -> { openCommandShell(f); return }
                 "audio" -> { Audio.play(ctx, f); return }
                 "video" -> { onOpenVideo?.invoke(f); return }
                 "axml" -> { openAxmlViewer(f); return }
                 "video_stabilizer" -> { openVideoStabilizer(f); return }
-                "hex", "dex_tools", "arsc_tools", "class_tools" -> { openUniversalReader(f, 1); return }
-                "compare_result" -> { toggleCompareMode(); openUniversalReader(f, 0); return }
-                "signature_importer" -> { computeProperties(activeIdx, listOf(f)); return }
-                "archive", "apk_tools", "plugin_viewer", "jar_tools" -> {
+                "dex_tools" -> { openDexExplorer(f); return }
+                "arsc_tools" -> { openArscEditor(f); return }
+                "sqlite_tools" -> { openSqliteViewer(f); return }
+                "hex", "class_tools" -> { openUniversalReader(f, 1); return }
+                "compare_result" -> { openDiffViewer(f); return }
+                "archive", "plugin_viewer", "jar_tools" -> {
                     if (isAnyArchive(f.name) || isZip(f.name)) {
                         openZip(activeIdx, f)
                     } else {
@@ -1767,6 +1913,15 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
         when {
             (n.endsWith(".xml") || n.endsWith(".axml")) && isBinaryXmlFile(f) -> openAxmlViewer(f)
+            n.endsWith(".apks") || n.endsWith(".xapk") || n.endsWith(".apkm") -> openApkSuite(f, 2)
+            n == "payload.bin" -> openOtaPayload(f)
+            n.endsWith(".epub") -> openEpubReader(f)
+            n.endsWith(".cbz") || n.endsWith(".cbr") -> openComicReader(f)
+            n.endsWith(".tgs") -> openLottiePlayer(f)
+            n.endsWith(".svg") || n.endsWith(".svgz") -> openSvgStudio(f)
+            n.endsWith(".dex") -> openDexExplorer(f)
+            n.endsWith(".arsc") -> openArscEditor(f)
+            n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3") -> openSqliteViewer(f)
             n.matches(Regex(Vid.EXT)) -> onOpenVideo?.invoke(f)
             n.matches(Audio.EXT) -> Audio.play(ctx, f)
             n.endsWith(".sh") -> _ui.update { it.copy(modal = ActiveModal.ScriptChoice(f)) }
@@ -2676,6 +2831,23 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 return
             }
         }
+        if (!saf.canWriteDirectory(options.outDir)) {
+            val thisDir = panes.getOrNull(activeIdx)?.dir ?: options.outDir
+            val otherDir = panes.getOrNull(oppositeIdx(activeIdx))?.dir ?: options.outDir
+            showStorageRecovery(
+                operation = "Buat Arsip",
+                targetDir = options.outDir,
+                detailMessage = "Izin tulis ke folder tujuan (${options.outDir.absolutePath}) dibatasi oleh sistem Android.",
+                thisPaneDir = thisDir,
+                otherPaneDir = otherDir,
+                onRetrySameDir = { startCreateArchive(options, skipOversizeCheck) },
+                onPickOtherDest = { chosen -> startCreateArchive(options.copy(outDir = chosen), skipOversizeCheck) },
+            )
+            return
+        }
+        val hadPassword = options.password.isNotEmpty()
+        val thisDirSnapshot = panes.getOrNull(activeIdx)?.dir ?: options.outDir
+        val otherDirSnapshot = panes.getOrNull(oppositeIdx(activeIdx))?.dir ?: options.outDir
         dismissModal()
         toast("Mengompres di latar belakang: ${options.name}.${options.format.ext}")
         NexFmArchiveTaskRunner.submit("Buat Arsip: ${options.name}") { onProgress ->
@@ -2684,15 +2856,41 @@ class Ops(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                val report = com.nexfm.dest.OpReport(
-                    operation = "Buat Arsip",
-                    source = "${options.sources.size} item",
-                    destination = options.outDir.absolutePath,
-                    ok = 0,
-                    failed = listOf("${options.name}.${options.format.ext}: ${e.message ?: "error"}"),
-                )
-                withContext(Dispatchers.Main) {
-                    onNotifyFailure?.invoke(report)
+                if (saf.isPermissionError(e)) {
+                    withContext(Dispatchers.Main) {
+                        showStorageRecovery(
+                            operation = "Buat Arsip",
+                            targetDir = options.outDir,
+                            detailMessage = "Gagal menulis ke ${options.outDir.absolutePath}: ${e.message ?: "EPERM (izin ditolak)"}.",
+                            thisPaneDir = thisDirSnapshot,
+                            otherPaneDir = otherDirSnapshot,
+                            onRetrySameDir = {
+                                if (!hadPassword) {
+                                    startCreateArchive(options.copy(password = CharArray(0)), skipOversizeCheck)
+                                } else {
+                                    _ui.update { it.copy(modal = ActiveModal.CreateArchive(options.sources, options.outDir, thisDirSnapshot)) }
+                                }
+                            },
+                            onPickOtherDest = { chosen ->
+                                if (!hadPassword) {
+                                    startCreateArchive(options.copy(outDir = chosen, password = CharArray(0)), skipOversizeCheck)
+                                } else {
+                                    _ui.update { it.copy(modal = ActiveModal.CreateArchive(options.sources, chosen, thisDirSnapshot)) }
+                                }
+                            },
+                        )
+                    }
+                } else {
+                    val report = com.nexfm.dest.OpReport(
+                        operation = "Buat Arsip",
+                        source = "${options.sources.size} item",
+                        destination = options.outDir.absolutePath,
+                        ok = 0,
+                        failed = listOf("${options.name}.${options.format.ext}: ${e.message ?: "error"}"),
+                    )
+                    withContext(Dispatchers.Main) {
+                        onNotifyFailure?.invoke(report)
+                    }
                 }
                 throw e
             } finally {
@@ -3103,13 +3301,42 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
         }
 
+        val thisPaneDir = panes.getOrNull(paneIdx)?.dir ?: target
+        val otherPaneDir = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: target
+        if (!saf.canWriteDirectory(target)) {
+            showStorageRecovery(
+                operation = if (move) "Pindah" else "Salin",
+                targetDir = target,
+                detailMessage = "Izin tulis ke folder tujuan (${target.absolutePath}) belum tersedia atau dibatasi sistem Android.",
+                thisPaneDir = thisPaneDir,
+                otherPaneDir = otherPaneDir,
+                onRetrySameDir = { copyOrMoveTo(paneIdx, files, move, target, resolvedConflict) },
+                onPickOtherDest = { chosen -> copyOrMoveTo(paneIdx, files, move, chosen, forcedConflict) },
+            )
+            return
+        }
+
         dismissModal()
         clearSelection(paneIdx)
         val actionTitle = if (move) "Memindahkan" else "Menyalin"
         val opLabel = if (move) "Pindah" else "Salin"
         val srcSummary = if (files.size == 1) files.first().name else "${files.size} item"
         var opResult: com.nexfm.engine.OpResult? = null
-        runJob(actionTitle) {
+        runJob(
+            label = actionTitle,
+            onPermissionError = { err ->
+                showStorageRecovery(
+                    operation = opLabel,
+                    targetDir = target,
+                    detailMessage = "Akses tulis ke ${target.absolutePath} ditolak: ${err.message ?: "EPERM"}.",
+                    thisPaneDir = thisPaneDir,
+                    otherPaneDir = otherPaneDir,
+                    onRetrySameDir = { copyOrMoveTo(paneIdx, files, move, target, resolvedConflict) },
+                    onPickOtherDest = { chosen -> copyOrMoveTo(paneIdx, files, move, chosen, forcedConflict) },
+                )
+                true
+            },
+        ) {
             val startMs = System.currentTimeMillis()
             var lastUiMs = 0L
             val onProg: (com.nexfm.engine.Progress) -> Unit = { p ->
@@ -3137,19 +3364,39 @@ class Ops(app: Application) : AndroidViewModel(app) {
             }
             opResult = res
             if (res.failed.isNotEmpty()) {
-                val report = com.nexfm.dest.OpReport(
-                    operation = opLabel,
-                    source = srcSummary,
-                    destination = target.absolutePath,
-                    ok = res.ok,
-                    skipped = res.skipped,
-                    failed = res.failed,
-                )
-                activeTaskQueueId?.let { tid ->
-                    TaskQueueManager.finishExternal(tid, failedItems = res.failed)
+                val permFailure = res.ok == 0 && res.failed.any {
+                    it.contains("EPERM", ignoreCase = true) ||
+                        it.contains("EACCES", ignoreCase = true) ||
+                        it.contains("Operation not permitted", ignoreCase = true) ||
+                        it.contains("Permission denied", ignoreCase = true)
                 }
-                withContext(Dispatchers.Main) {
-                    onNotifyFailure?.invoke(report)
+                if (permFailure) {
+                    withContext(Dispatchers.Main) {
+                        showStorageRecovery(
+                            operation = opLabel,
+                            targetDir = target,
+                            detailMessage = res.failed.first(),
+                            thisPaneDir = thisPaneDir,
+                            otherPaneDir = otherPaneDir,
+                            onRetrySameDir = { copyOrMoveTo(paneIdx, files, move, target, resolvedConflict) },
+                            onPickOtherDest = { chosen -> copyOrMoveTo(paneIdx, files, move, chosen, forcedConflict) },
+                        )
+                    }
+                } else {
+                    val report = com.nexfm.dest.OpReport(
+                        operation = opLabel,
+                        source = srcSummary,
+                        destination = target.absolutePath,
+                        ok = res.ok,
+                        skipped = res.skipped,
+                        failed = res.failed,
+                    )
+                    activeTaskQueueId?.let { tid ->
+                        TaskQueueManager.finishExternal(tid, failedItems = res.failed)
+                    }
+                    withContext(Dispatchers.Main) {
+                        onNotifyFailure?.invoke(report)
+                    }
                 }
             } else if (res.skipped.isNotEmpty()) {
                 withContext(Dispatchers.Main) {
@@ -3265,9 +3512,41 @@ class Ops(app: Application) : AndroidViewModel(app) {
 
     fun compressFiles(paneIdx: Int, files: List<File>) {
         val target = panes[oppositeIdx(paneIdx)].dir
+        compressFilesTo(paneIdx, files, target)
+    }
+
+    fun compressFilesTo(paneIdx: Int, files: List<File>, target: File) {
+        val thisPaneDir = panes.getOrNull(paneIdx)?.dir ?: target
+        val otherPaneDir = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: target
+        if (!saf.canWriteDirectory(target)) {
+            showStorageRecovery(
+                operation = "Kompres ZIP",
+                targetDir = target,
+                detailMessage = "Folder tujuan (${target.absolutePath}) tidak dapat ditulis tanpa izin Semua File atau SAF, atau silakan pilih folder tujuan lain.",
+                thisPaneDir = thisPaneDir,
+                otherPaneDir = otherPaneDir,
+                onRetrySameDir = { compressFilesTo(paneIdx, files, target) },
+                onPickOtherDest = { chosen -> compressFilesTo(paneIdx, files, chosen) },
+            )
+            return
+        }
         dismissModal()
         clearSelection(paneIdx)
-        runJob("Mengompres") {
+        runJob(
+            label = "Mengompres",
+            onPermissionError = { err ->
+                showStorageRecovery(
+                    operation = "Kompres ZIP",
+                    targetDir = target,
+                    detailMessage = "Gagal menulis arsip ke ${target.absolutePath}: ${err.message ?: "EPERM (Operation not permitted)"}.",
+                    thisPaneDir = thisPaneDir,
+                    otherPaneDir = otherPaneDir,
+                    onRetrySameDir = { compressFilesTo(paneIdx, files, target) },
+                    onPickOtherDest = { chosen -> compressFilesTo(paneIdx, files, chosen) },
+                )
+                true
+            },
+        ) {
             for (s in files) if (s.isDirectory && inside(target, s)) throw IOException("Pilih tujuan di luar folder ini")
             val stats = FastEngine.measureParallel(files, cancelFlag) { st ->
                 updateBusy(
@@ -3346,6 +3625,26 @@ class Ops(app: Application) : AndroidViewModel(app) {
         intoSubfolder: Boolean,
         password: CharArray,
     ) {
+        if (!saf.canWriteDirectory(parentDir)) {
+            val thisDir = panes.getOrNull(paneIdx)?.dir ?: parentDir
+            val otherDir = panes.getOrNull(oppositeIdx(paneIdx))?.dir ?: parentDir
+            val pwCopy = password.copyOf()
+            if (password.isNotEmpty()) password.fill('\u0000')
+            showStorageRecovery(
+                operation = "Ekstrak Arsip",
+                targetDir = parentDir,
+                detailMessage = "Folder tujuan ekstrak (${parentDir.absolutePath}) dibatasi sistem atau belum memiliki izin tulis.",
+                thisPaneDir = thisDir,
+                otherPaneDir = otherDir,
+                onRetrySameDir = {
+                    startExtractArchive(paneIdx, file, parentDir, folderName, intoSubfolder, pwCopy)
+                },
+                onPickOtherDest = { chosen ->
+                    startExtractArchive(paneIdx, file, chosen, folderName, intoSubfolder, pwCopy)
+                },
+            )
+            return
+        }
         dismissModal()
         clearSelection(paneIdx)
         val outDir = if (intoSubfolder) {
@@ -4198,7 +4497,11 @@ class Ops(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun runJob(label: String, block: suspend () -> Unit) {
+    private fun runJob(
+        label: String,
+        onPermissionError: ((Throwable) -> Boolean)? = null,
+        block: suspend () -> Unit,
+    ) {
         cancelFlag.set(false)
         busyMinimized = false
         val lower = label.lowercase(java.util.Locale.ROOT)
@@ -4220,6 +4523,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(busy = BusyState(title = label), busyMinimized = false) }
         activeOpJob = viewModelScope.launch(Dispatchers.IO) {
             var error: String? = null
+            var caughtError: Throwable? = null
             var wasCancelled = false
             try {
                 block()
@@ -4230,6 +4534,7 @@ class Ops(app: Application) : AndroidViewModel(app) {
                 AppLog.w("FileOp", "Dibatalkan: $label")
             } catch (e: Exception) {
                 wasCancelled = cancelFlag.get()
+                caughtError = e
                 error = if (wasCancelled) "Dibatalkan" else e.message ?: e.toString()
                 if (!wasCancelled) {
                     AppLog.e("FileOp", "Gagal: $label -> $error", e)
@@ -4252,15 +4557,20 @@ class Ops(app: Application) : AndroidViewModel(app) {
                     if (wasCancelled) {
                         toast(error)
                     } else {
-                        val report = com.nexfm.dest.OpReport(
-                            operation = label,
-                            source = label,
-                            destination = "-",
-                            ok = 0,
-                            failed = listOf(error),
-                        )
-                        onNotifyFailure?.invoke(report)
-                        _ui.update { it.copy(modal = ActiveModal.ErrorDialog("$label gagal", error)) }
+                        val handled = caughtError != null &&
+                            saf.isPermissionError(caughtError) &&
+                            onPermissionError?.invoke(caughtError) == true
+                        if (!handled) {
+                            val report = com.nexfm.dest.OpReport(
+                                operation = label,
+                                source = label,
+                                destination = "-",
+                                ok = 0,
+                                failed = listOf(error),
+                            )
+                            onNotifyFailure?.invoke(report)
+                            _ui.update { it.copy(modal = ActiveModal.ErrorDialog("$label gagal", error)) }
+                        }
                     }
                 }
                 refresh()

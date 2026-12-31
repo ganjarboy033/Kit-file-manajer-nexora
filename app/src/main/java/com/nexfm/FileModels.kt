@@ -240,6 +240,27 @@ sealed interface ActiveModal {
     data object IconSwitcher : ActiveModal
     data class AxmlViewer(val file: File) : ActiveModal
     data class VideoStabilizer(val file: File) : ActiveModal
+    data class StorageRecovery(
+        val operation: String,
+        val targetDir: File,
+        val detailMessage: String,
+        val thisPaneDir: File,
+        val otherPaneDir: File,
+        val onRetrySameDir: () -> Unit,
+        val onPickOtherDest: (File) -> Unit,
+    ) : ActiveModal
+    data class ApkSuite(val file: File, val initialTab: Int = 0) : ActiveModal
+    data class DexExplorer(val file: File) : ActiveModal
+    data class ArscEditor(val file: File) : ActiveModal
+    data class DiffViewer(val leftFile: File, val rightFile: File? = null) : ActiveModal
+    data object NetworkClient : ActiveModal
+    data object HttpServer : ActiveModal
+    data class CommandShell(val scriptFile: File? = null) : ActiveModal
+    data class SqliteViewer(val file: File) : ActiveModal
+    data object ShizukuBrowser : ActiveModal
+    data object InstalledApps : ActiveModal
+    data class OtaPayload(val file: File) : ActiveModal
+    data object LanTransfer : ActiveModal
 }
 
 data class OpsUi(

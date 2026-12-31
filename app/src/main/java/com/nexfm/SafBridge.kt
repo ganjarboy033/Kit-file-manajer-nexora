@@ -1,13 +1,16 @@
 package com.nexfm
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileInputStream
@@ -77,6 +80,57 @@ class SafBridge(private val ctx: Context) {
         return ctx.contentResolver.persistedUriPermissions.any { it.uri.toString() == v && it.isWritePermission }
     }
 
+    fun isPermissionError(t: Throwable?): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is SecurityException) return true
+            val msg = cur.message.orEmpty()
+            if (msg.contains("EPERM", ignoreCase = true) ||
+                msg.contains("EACCES", ignoreCase = true) ||
+                msg.contains("Operation not permitted", ignoreCase = true) ||
+                msg.contains("Permission denied", ignoreCase = true)
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    fun hasAllFilesPermission(): Boolean = if (Build.VERSION.SDK_INT >= 30) {
+        Environment.isExternalStorageManager()
+    } else {
+        ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isAppPrivatePath(dir: File): Boolean {
+        val path = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+        val roots = listOfNotNull(
+            ctx.filesDir,
+            ctx.cacheDir,
+            ctx.externalCacheDir,
+            ctx.getExternalFilesDir(null),
+        ).map { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+        return roots.any { r -> path == r || path.startsWith("$r/") }
+    }
+
+    fun canWriteDirectory(dir: File): Boolean {
+        if (isAppPrivatePath(dir)) return true
+        val safPair = treeUriFor(dir)
+        if (safPair != null && hasSafFor(safPair.first)) {
+            val doc = resolveDocument(dir)
+            if (doc != null && doc.canWrite()) return true
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!Environment.isExternalStorageManager()) {
+                return false
+            }
+        } else if (!hasAllFilesPermission()) {
+            return false
+        }
+        return dir.exists() && dir.isDirectory && dir.canWrite()
+    }
+
     fun buildOpenTreeIntent(rootPath: String): Intent {
         val sm = ctx.getSystemService(StorageManager::class.java)
         if (Build.VERSION.SDK_INT >= 29 && sm != null) {
@@ -94,6 +148,18 @@ class SafBridge(private val ctx: Context) {
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
                     Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val primary = Environment.getExternalStorageDirectory().absolutePath
+                if (rootPath.startsWith(primary)) {
+                    val rel = rootPath.removePrefix(primary).trim('/')
+                    val docId = if (rel.isEmpty()) "primary:" else "primary:$rel"
+                    val hintUri = DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents",
+                        docId,
+                    )
+                    putExtra(DocumentsContract.EXTRA_INITIAL_URI, hintUri)
+                }
+            }
         }
     }
 
@@ -284,15 +350,24 @@ class SafBridge(private val ctx: Context) {
     }
 
     fun openOutput(file: File): OutputStream {
+        file.parentFile?.let { parent ->
+            if (!parent.exists()) runCatching { parent.mkdirs() }
+        }
         return try {
             FileOutputStream(file)
         } catch (e: IOException) {
-            val existing = resolveDocument(file)
-            val targetDoc = existing ?: run {
-                val (parentDoc, name) = resolveParentAndName(file) ?: throw e
-                parentDoc.createFile(Prov.mime(name), name) ?: throw e
-            }
-            ctx.contentResolver.openOutputStream(targetDoc.uri, "wt") ?: throw e
+            openOutputViaSaf(file, e)
+        } catch (e: SecurityException) {
+            openOutputViaSaf(file, e)
         }
+    }
+
+    private fun openOutputViaSaf(file: File, original: Throwable): OutputStream {
+        val existing = resolveDocument(file)
+        val targetDoc = existing ?: run {
+            val (parentDoc, name) = resolveParentAndName(file) ?: throw original
+            parentDoc.createFile(Prov.mime(name), name) ?: throw original
+        }
+        return ctx.contentResolver.openOutputStream(targetDoc.uri, "wt") ?: throw original
     }
 }

@@ -72,16 +72,25 @@ import com.nexfm.ui.background.NexoraBackground
 import com.nexfm.ui.components.GlassSurface
 import com.nexfm.ui.theme.NexoraTheme
 import com.nexfm.ui.theme.Nx
+import android.text.Spannable
+import android.text.style.ForegroundColorSpan
+import android.util.Base64
+import androidx.compose.material.icons.rounded.Code
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.ArrayDeque
 
 class Edit : ComponentActivity() {
@@ -102,6 +111,7 @@ class Edit : ComponentActivity() {
         val tabs = mutableListOf<Tab>()
         var current = 0
         val CHARSETS = listOf("UTF-8", "UTF-16LE", "UTF-16BE", "ISO-8859-1", "windows-1252", "US-ASCII")
+        const val DEFAULT_CUSTOM_SYNTAX_JSON = """{"keywords":["fun","val","var","class","object","if","else","when","for","while","return","import","package","public","private","void","int","true","false","null",".class",".method",".end",".locals"],"keywordColor":"#38BDF8","stringColor":"#FBBF24","commentColor":"#94A3B8"}"""
     }
 
     private var editRef: EditText? = null
@@ -125,15 +135,23 @@ class Edit : ComponentActivity() {
         data object CharsetSave : EditModal
         data object Linebreak : EditModal
         data object FontSize : EditModal
+        data object TextTools : EditModal
+        data object SyntaxConfig : EditModal
         data class Stats(val msg: String) : EditModal
         data class Confirm(val msg: String, val onOk: () -> Unit) : EditModal
         data class Ask(val title: String, val initial: String, val onOk: (String) -> Unit) : EditModal
     }
 
+    private var customSyntaxJson by mutableStateOf("")
+    private var syntaxEnabled by mutableStateOf(true)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        fontSize = getSharedPreferences("set", 0).getInt("edit_font_sp", 13).coerceIn(8, 28)
+        val sp = getSharedPreferences("set", 0)
+        fontSize = sp.getInt("edit_font_sp", 13).coerceIn(8, 28)
+        syntaxEnabled = sp.getBoolean("edit_syntax_enabled", true)
+        customSyntaxJson = sp.getString("edit_custom_syntax", DEFAULT_CUSTOM_SYNTAX_JSON).orEmpty()
 
         val path = intent.getStringExtra("path")
         val found = tabs.indexOfFirst { it.file.path == path }
@@ -308,7 +326,11 @@ class Edit : ComponentActivity() {
                                                     }
                                                     updateStatus()
                                                 }
-                                                override fun afterTextChanged(s: Editable) {}
+                                                override fun afterTextChanged(s: Editable) {
+                                                    if (!loading && !replaying && syntaxEnabled) {
+                                                        applySyntaxHighlighting(s, tab()?.file?.extension.orEmpty())
+                                                    }
+                                                }
                                             })
                                             editRef = this
                                             applyTabToEdit(this)
@@ -348,10 +370,13 @@ class Edit : ComponentActivity() {
                         GlassSurface(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = CircleShape) {
                             Row(
                                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                listOf("TAB", "->", "/", "+", "-", "*", "=", "<", ">").forEach { sym ->
+                                listOf(
+                                    "TAB", "{", "}", "(", ")", "[", "]", "<", ">",
+                                    ";", ":", "\"", "'", "=", "/", "\\", "_", "->", "=>", "+", "-", "*",
+                                ).forEach { sym ->
                                     TextButton(onClick = { insertText(if (sym == "TAB") "\t" else sym) }) {
                                         Text(sym, color = tk.palette.text, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
@@ -422,6 +447,8 @@ class Edit : ComponentActivity() {
                                 ((if (wrap) "✓ " else "") + "Bungkus kata") to { onDismiss(); wrap = !wrap; keep(); tabTick += 1 },
                                 ((if (t.ro) "✓ " else "") + "Mode hanya baca") to { onDismiss(); keep(); t.ro = !t.ro; tabTick += 1 },
                                 "Ukuran huruf ($fontSize)" to { activeModal = EditModal.FontSize },
+                                "Alat Teks (Base64 / Hash / JSON)" to { activeModal = EditModal.TextTools },
+                                ((if (syntaxEnabled) "✓ " else "") + "Sintaks Kustom & Warna") to { activeModal = EditModal.SyntaxConfig },
                                 "Tutup file" to { onDismiss(); closeTab(current) },
                             )
                             items.forEach { (lbl, act) ->
@@ -522,6 +549,77 @@ class Edit : ComponentActivity() {
                                 TextButton(onClick = onDismiss) { Text("Selesai", color = tk.accent, fontWeight = FontWeight.Bold) }
                             }
                         }
+                        EditModal.TextTools -> {
+                            Text("Alat Teks, Encoding & Hash", color = tk.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            val tools = listOf<Pair<String, () -> Unit>>(
+                                "Base64 Encode (Teks terpilih / Semua)" to { transformSelectionOrAll { Base64.encodeToString(it.toByteArray(Charsets.UTF_8), Base64.NO_WRAP) } },
+                                "Base64 Decode (Teks terpilih / Semua)" to { transformSelectionOrAll { String(Base64.decode(it.trim(), Base64.DEFAULT), Charsets.UTF_8) } },
+                                "URL Encode" to { transformSelectionOrAll { URLEncoder.encode(it, "UTF-8") } },
+                                "URL Decode" to { transformSelectionOrAll { URLDecoder.decode(it, "UTF-8") } },
+                                "Rapikan JSON (Pretty Print)" to { transformSelectionOrAll { prettyFormatJson(it) } },
+                                "Minifikasi JSON" to { transformSelectionOrAll { minifyJson(it) } },
+                                "Hitung Hash (MD5 / SHA-1 / SHA-256)" to {
+                                    val src = selectedOrAllText()
+                                    val report = buildString {
+                                        append("MD5:\n").append(hashText(src, "MD5")).append("\n\n")
+                                        append("SHA-1:\n").append(hashText(src, "SHA-1")).append("\n\n")
+                                        append("SHA-256:\n").append(hashText(src, "SHA-256"))
+                                    }
+                                    activeModal = EditModal.Stats(report)
+                                },
+                            )
+                            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                                itemsIndexed(tools) { _, (lbl, act) ->
+                                    TextButton(
+                                        onClick = {
+                                            if (lbl.contains("Hash")) act()
+                                            else {
+                                                onDismiss()
+                                                act()
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(lbl, color = tk.palette.text, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                        }
+                        EditModal.SyntaxConfig -> {
+                            var jsonDraft by remember { mutableStateOf(customSyntaxJson) }
+                            var enabledDraft by remember { mutableStateOf(syntaxEnabled) }
+                            Text("Profil Sintaks Kustom (JSON)", color = tk.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Aktifkan Pewarnaan Sintaks", color = tk.palette.text, fontSize = 13.sp)
+                                androidx.compose.material3.Switch(checked = enabledDraft, onCheckedChange = { enabledDraft = it })
+                            }
+                            OutlinedTextField(
+                                value = jsonDraft,
+                                onValueChange = { jsonDraft = it },
+                                label = { Text("Aturan JSON (keywords, keywordColor, stringColor, commentColor)") },
+                                maxLines = 6,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { jsonDraft = DEFAULT_CUSTOM_SYNTAX_JSON }) {
+                                    Text("Reset Default", color = tk.palette.muted)
+                                }
+                                Row {
+                                    TextButton(onClick = onDismiss) { Text("Batal", color = tk.palette.muted) }
+                                    TextButton(onClick = {
+                                        syntaxEnabled = enabledDraft
+                                        customSyntaxJson = jsonDraft
+                                        getSharedPreferences("set", 0).edit()
+                                            .putBoolean("edit_syntax_enabled", syntaxEnabled)
+                                            .putString("edit_custom_syntax", customSyntaxJson)
+                                            .apply()
+                                        editRef?.text?.let { applySyntaxHighlighting(it, tab()?.file?.extension.orEmpty()) }
+                                        onDismiss()
+                                        toast("Profil sintaks diterapkan")
+                                    }) { Text("Terapkan", color = tk.accent, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                        }
                         is EditModal.Stats -> {
                             Text("Statistik", color = tk.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                             Text(modal.msg, color = tk.palette.muted, fontSize = 13.sp)
@@ -616,6 +714,7 @@ class Edit : ComponentActivity() {
         et.keyListener = if (t.ro) null else TextKeyListener.getInstance()
         if (!t.ro) et.setRawInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         et.setTextIsSelectable(t.ro)
+        if (syntaxEnabled) applySyntaxHighlighting(et.text, t.file.extension)
         loading = false
         updateStatus()
     }
@@ -784,5 +883,83 @@ class Edit : ComponentActivity() {
     private fun reload(t: Tab, cs: Charset) {
         val go = { if (readTab(t, cs)) { tabTick++ } }
         if (t.dirty) activeModal = EditModal.Confirm("Buang perubahan dan muat ulang?", go) else go()
+    }
+
+    private fun selectedOrAllText(): String {
+        val et = editRef ?: return ""
+        val a = minOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        val z = maxOf(et.selectionStart, et.selectionEnd).coerceAtLeast(a)
+        val s = et.text.toString()
+        return if (z > a) s.substring(a, z) else s
+    }
+
+    private fun transformSelectionOrAll(transform: (String) -> String) {
+        val t = tab() ?: return
+        if (t.streamMode || t.ro) { toast("Mode baca-saja / streaming"); return }
+        val et = editRef ?: return
+        val a = minOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        val z = maxOf(et.selectionStart, et.selectionEnd).coerceAtLeast(a)
+        val full = et.text.toString()
+        val hasSel = z > a
+        val target = if (hasSel) full.substring(a, z) else full
+        runCatching { transform(target) }
+            .onSuccess { res ->
+                if (hasSel) et.text.replace(a, z, res) else et.text.replace(0, et.length(), res)
+                toast("Transformasi diterapkan")
+            }
+            .onFailure { toast("Gagal memproses: ${it.message}") }
+    }
+
+    private fun prettyFormatJson(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.startsWith("[")) JSONArray(trimmed).toString(2) else JSONObject(trimmed).toString(2)
+    }
+
+    private fun minifyJson(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.startsWith("[")) JSONArray(trimmed).toString() else JSONObject(trimmed).toString()
+    }
+
+    private fun hashText(input: String, algo: String): String =
+        MessageDigest.getInstance(algo).digest(input.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun applySyntaxHighlighting(editable: Editable, ext: String) {
+        val text = editable.toString()
+        if (text.length > 60_000) return // Jaga kelancaran UI di berkas besar
+        editable.getSpans(0, editable.length, ForegroundColorSpan::class.java).forEach { editable.removeSpan(it) }
+        if (!syntaxEnabled) return
+
+        val profile = runCatching { JSONObject(customSyntaxJson.ifBlank { DEFAULT_CUSTOM_SYNTAX_JSON }) }.getOrNull()
+        val kwColor = runCatching { AndroidColor.parseColor(profile?.optString("keywordColor", "#38BDF8")) }.getOrDefault(AndroidColor.CYAN)
+        val strColor = runCatching { AndroidColor.parseColor(profile?.optString("stringColor", "#FBBF24")) }.getOrDefault(AndroidColor.YELLOW)
+        val cmtColor = runCatching { AndroidColor.parseColor(profile?.optString("commentColor", "#94A3B8")) }.getOrDefault(AndroidColor.GRAY)
+
+        val kws = mutableListOf<String>()
+        val arr = profile?.optJSONArray("keywords")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val w = arr.optString(i).trim()
+                if (w.isNotEmpty()) kws.add(Regex.escape(w))
+            }
+        }
+        if (kws.isNotEmpty()) {
+            val kwRegex = Regex("(?:^|(?<=[^\\w.]))(${kws.joinToString("|")})(?=[^\\w]|$)")
+            for (m in kwRegex.findAll(text)) {
+                editable.setSpan(ForegroundColorSpan(kwColor), m.range.first, m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        val strRegex = Regex("\"([^\"\\\\]|\\\\.)*\"")
+        for (m in strRegex.findAll(text)) {
+            editable.setSpan(ForegroundColorSpan(strColor), m.range.first, m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val cmtRegex = if (ext.equals("xml", true) || ext.equals("html", true)) {
+            Regex("<!--[\\s\\S]*?-->")
+        } else {
+            Regex("(//|#).*")
+        }
+        for (m in cmtRegex.findAll(text)) {
+            editable.setSpan(ForegroundColorSpan(cmtColor), m.range.first, m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 }

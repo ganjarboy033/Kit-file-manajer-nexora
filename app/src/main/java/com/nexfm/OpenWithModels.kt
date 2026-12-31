@@ -8,8 +8,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DataObject
@@ -23,8 +25,11 @@ import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideoFile
@@ -145,49 +150,48 @@ fun buildOpenWithTools(
         OpenWithTool(
             id = "font_viewer",
             title = "Penampil font",
-            description = "Pratinjau bentuk huruf font TTF dan OTF secara langsung.",
+            description = "Uji teks kustom, ukuran glif & metadata TTF/OTF secara langsung.",
             icon = Icons.Rounded.FontDownload,
             categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.IMAGE),
             group = OpenWithGroup.GENERAL_MEDIA,
             supportedFormats = "ttf, otf",
-            action = { f -> onDismiss(); ops.onOpenViewer?.invoke(f) },
+            action = { f -> onDismiss(); ops.openFontStudio(f) },
         ),
         OpenWithTool(
             id = "svg_tools",
-            title = "Fungsi SVG",
-            description = "Pratinjau vektor SVG atau sunting kode sumber XML-nya.",
+            title = "Fungsi SVG / SVGZ",
+            description = "Studio pratinjau vektor SVG/SVGZ transparan, kode XML & ekspor PNG.",
             icon = Icons.Rounded.Draw,
             categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.IMAGE, OpenWithCategory.TEXT),
             group = OpenWithGroup.GENERAL_MEDIA,
-            supportedFormats = "svg, xml vector drawable",
+            supportedFormats = "svg, svgz, xml vector drawable",
             supportsNewTab = true,
-            action = { f -> onDismiss(); ops.onOpenViewer?.invoke(f) },
+            action = { f -> onDismiss(); ops.openSvgStudio(f) },
             newTabAction = { f -> onDismiss(); ops.onOpenEditor?.invoke(f) },
         ),
         OpenWithTool(
             id = "nine_patch",
             title = "Editor 9-Patch",
-            description = "Pratinjau gambar .9.png dan inspeksi batas/chunk byte.",
+            description = "Sunting garis stretch/padding .9.png dengan simulasi peregangan nyata.",
             icon = Icons.Rounded.GridOn,
             categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.IMAGE),
             group = OpenWithGroup.GENERAL_MEDIA,
             supportedFormats = "9.png, png",
             supportsNewTab = true,
-            action = { f -> onDismiss(); ops.onOpenViewer?.invoke(f) },
+            action = { f -> onDismiss(); ops.openNinePatchEditor(f) },
             newTabAction = { f -> onDismiss(); ops.openUniversalReader(f, 1) },
         ),
         OpenWithTool(
             id = "compare_result",
             title = "Hasil perbandingan",
-            description = "Aktifkan mode Compare & Sync untuk membandingkan panel.",
+            description = "Bandingkan Teks, Arsip ZIP/APK, atau kelas DEX dengan file lain.",
             icon = Icons.AutoMirrored.Rounded.CompareArrows,
             categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.TEXT),
             group = OpenWithGroup.GENERAL_MEDIA,
-            supportedFormats = "Perbandingan antar panel & inspeksi file",
+            supportedFormats = "Diff Teks, ZIP, APK & DEX",
             action = { f ->
                 onDismiss()
-                ops.toggleCompareMode()
-                ops.openUniversalReader(f, 0)
+                ops.openDiffViewer(f)
             },
         ),
         OpenWithTool(
@@ -220,30 +224,66 @@ fun buildOpenWithTools(
             supportedFormats = "pdf",
             action = { f -> onDismiss(); ops.onOpenViewer?.invoke(f) },
         ),
+        OpenWithTool(
+            id = "epub_reader",
+            title = "Pembaca EPUB",
+            description = "Baca buku digital EPUB lengkap dengan daftar bab & navigasi halaman.",
+            icon = Icons.Rounded.MenuBook,
+            categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.TEXT),
+            group = OpenWithGroup.GENERAL_MEDIA,
+            supportedFormats = "epub",
+            supportsNewTab = true,
+            action = { f -> onDismiss(); ops.openEpubReader(f) },
+            newTabAction = { f -> onDismiss(); if (isArchiveLike) ops.openArchiveInNewTab(f) else ops.openEpubReader(f) },
+        ),
+        OpenWithTool(
+            id = "comic_reader",
+            title = "Pembaca Komik",
+            description = "Baca arsip komik CBZ & CBR dengan urutan halaman alami.",
+            icon = Icons.Rounded.AutoStories,
+            categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.IMAGE),
+            group = OpenWithGroup.GENERAL_MEDIA,
+            supportedFormats = "cbz, cbr",
+            supportsNewTab = true,
+            action = { f -> onDismiss(); ops.openComicReader(f) },
+            newTabAction = { f -> onDismiss(); if (isArchiveLike) ops.openArchiveInNewTab(f) else ops.openComicReader(f) },
+        ),
+        OpenWithTool(
+            id = "lottie_player",
+            title = "Pemutar Lottie",
+            description = "Putar animasi vektor Lottie JSON & stiker Telegram TGS.",
+            icon = Icons.Rounded.Animation,
+            categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.IMAGE),
+            group = OpenWithGroup.GENERAL_MEDIA,
+            supportedFormats = "json (Lottie), tgs",
+            action = { f -> onDismiss(); ops.openLottiePlayer(f) },
+        ),
 
         // ---- Reverse Engineering & APK ----
         OpenWithTool(
             id = "apk_viewer",
             title = "Penampil APK",
-            description = "Lihat informasi paket, versi, izin & ikon APK.",
+            description = "Lihat informasi paket, proteksi/packer, tanda tangan & izin APK.",
             icon = Icons.Rounded.Android,
             categories = setOf(OpenWithCategory.BUILT_IN),
             group = OpenWithGroup.REVERSE_APK,
-            supportedFormats = "apk, apks, xapk",
-            action = { f -> onDismiss(); ops.onOpenViewer?.invoke(f) },
+            supportedFormats = "apk, apks, xapk, apkm",
+            action = { f -> onDismiss(); ops.openApkSuite(f, 0) },
         ),
         OpenWithTool(
             id = "apk_tools",
             title = "Fungsi APK",
-            description = "Buka struktur APK sebagai arsip untuk cek manifest, DEX & aset.",
+            description = "Gabung Split APK (.apks/.xapk/.apkm), Signer v1/v2/v3 & inspeksi arsip.",
             icon = Icons.Rounded.Build,
             categories = setOf(OpenWithCategory.BUILT_IN),
             group = OpenWithGroup.REVERSE_APK,
-            supportedFormats = "apk, zip, aab",
+            supportedFormats = "apk, apks, xapk, apkm, zip",
             supportsNewTab = true,
             action = { f ->
                 onDismiss()
-                if (isArchiveLike) ops.openZip(paneIdx, f) else ops.openUniversalReader(f, 0)
+                val n = f.name.lowercase()
+                val tab = if (n.endsWith(".apks") || n.endsWith(".xapk") || n.endsWith(".apkm")) 2 else 0
+                ops.openApkSuite(f, tab)
             },
             newTabAction = { f ->
                 onDismiss()
@@ -265,44 +305,64 @@ fun buildOpenWithTools(
         OpenWithTool(
             id = "dex_tools",
             title = "Fungsi Dex",
-            description = "Inspeksi header & byte file DEX melalui Reader/Hex.",
+            description = "Jelajah paket, kelas, metode DEX & dekompilasi Smali.",
             icon = Icons.Rounded.DataObject,
             categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.TEXT),
             group = OpenWithGroup.REVERSE_APK,
-            supportedFormats = "dex, odex",
-            action = { f -> onDismiss(); ops.openUniversalReader(f, 1) },
+            supportedFormats = "dex, apk",
+            action = { f -> onDismiss(); ops.openDexExplorer(f) },
         ),
         OpenWithTool(
             id = "arsc_tools",
             title = "Fungsi ARSC",
-            description = "Inspeksi tabel resource biner (resources.arsc) lewat Reader/Hex.",
+            description = "Inspeksi & sunting StringPool tabel resources.arsc biner.",
             icon = Icons.Rounded.TableChart,
             categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.TEXT),
             group = OpenWithGroup.REVERSE_APK,
-            supportedFormats = "arsc",
-            action = { f -> onDismiss(); ops.openUniversalReader(f, 1) },
+            supportedFormats = "arsc, apk",
+            action = { f -> onDismiss(); ops.openArscEditor(f) },
         ),
         OpenWithTool(
             id = "script_runner",
             title = "Pelaksana skrip",
-            description = "Jalankan atau tinjau skrip shell (.sh) dengan aman.",
+            description = "Jalankan perintah shell / skrip (.sh) langsung di Command Shell.",
             icon = Icons.Rounded.Terminal,
             categories = setOf(OpenWithCategory.BUILT_IN, OpenWithCategory.TEXT),
             group = OpenWithGroup.REVERSE_APK,
             supportedFormats = "sh, bash, txt",
             supportsNewTab = true,
-            action = { f -> onDismiss(); ops.onOpenViewer?.invoke(f) },
+            action = { f -> onDismiss(); ops.openCommandShell(f) },
             newTabAction = { f -> onDismiss(); ops.onOpenEditor?.invoke(f) },
         ),
         OpenWithTool(
             id = "signature_importer",
             title = "Importir Tanda Tangan",
-            description = "Periksa properti, ukuran, dan hash verifikasi MD5/SHA file.",
+            description = "Tanda tangani APK (v1/v2/v3) & verifikasi sertifikat kunci.",
             icon = Icons.Rounded.Key,
             categories = setOf(OpenWithCategory.BUILT_IN),
             group = OpenWithGroup.REVERSE_APK,
-            supportedFormats = "apk, jks, keystore, pem, rsa, dsa",
-            action = { f -> ops.computeProperties(paneIdx, listOf(f)) },
+            supportedFormats = "apk, jks, keystore, p12, bks",
+            action = { f -> onDismiss(); ops.openApkSuite(f, 1) },
+        ),
+        OpenWithTool(
+            id = "sqlite_tools",
+            title = "Editor SQLite",
+            description = "Lihat tabel, jalankan kueri SQL & ubah baris database .db/.sqlite.",
+            icon = Icons.Rounded.Storage,
+            categories = setOf(OpenWithCategory.BUILT_IN),
+            group = OpenWithGroup.REVERSE_APK,
+            supportedFormats = "db, sqlite, sqlite3",
+            action = { f -> onDismiss(); ops.openSqliteViewer(f) },
+        ),
+        OpenWithTool(
+            id = "ota_payload",
+            title = "Ekstraktor OTA Payload",
+            description = "Bongkar partisi image Android A/B (.img) dari payload.bin atau OTA ZIP.",
+            icon = Icons.Rounded.SystemUpdate,
+            categories = setOf(OpenWithCategory.BUILT_IN),
+            group = OpenWithGroup.REVERSE_APK,
+            supportedFormats = "payload.bin, zip (Android OTA)",
+            action = { f -> onDismiss(); ops.openOtaPayload(f) },
         ),
         OpenWithTool(
             id = "plugin_viewer",
